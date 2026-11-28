@@ -1,0 +1,18 @@
+{
+  "name": "road-fc",
+  "note": "Pattern W with a local remote: road-forecast.mjs --publish runs unchanged against a throw-away Git remote that holds the R2 state (bin/local-remote.mjs); its pushed tree goes to R2. Run directories are named after the minute of the run (roadFcStamp), so the two lines hold the same runs under neighbouring names: compare pairs them by rank.",
+  "oldWorkflow": "road-fc.yml",
+  "cron": "12 * * * *",
+  "prefixes": ["road/fc/v1/"],
+  "exclude": ["road/fc/v1/static/**", "**/*.tmp", "**/*.tmp-*"],
+  "pointers": ["road/fc/v1/index.json"],
+  "immutable": ["road/fc/v1/*/c/*.json", "road/fc/v1/*/s/*.json", "road/fc/v1/*/where.json"],
+  "slackSec": 0,
+  "compareRunPairs": { "dir": "road/fc/v1", "re": "^\\d{10}$" },
+  "compareIgnore": ["publishedAt", "issuedAt", "run"],
+  "inputs": {
+    "point/": "old line (git, sparse) until point is ported",
+    "radar/img/v1/rv/, road/v1/": "R2 (radar live)",
+    "road/fc/v1/static/": "R2 seed"
+  }
+}

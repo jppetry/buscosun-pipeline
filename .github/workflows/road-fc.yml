@@ -1,0 +1,161 @@
+# road-fc — R2 line (pattern W, local remote). Same producer (main, as the old line clones main), same triggers as the
+# old line's road-fc.yml: hourly at :12 and after every run of `point` (this repo's point workflow, once it exists).
+# Tree: point/ from the old line (until point is ported), radar/img/v1/rv + road/v1 from R2 (radar is live),
+# road/fc/v1 from R2, static catalogues from the seed. road-forecast.mjs --publish pushes into a throw-away local remote
+# (bin/local-remote.mjs); the pushed tree goes to R2 with bin/publish.mjs.
+#
+# Switch: schedule/workflow_run only with repo variable ROAD_FC_R2=1. Dispatch (default dry) and pushes to
+# r2-dry/road-fc run a dry run under _dry/ that is compared with the old line and then deleted.
+name: road-fc
+
+on:
+  schedule:
+    - cron: '12 * * * *'
+  workflow_run:
+    workflows: [point]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: Dry run under _dry/ (compared, then deleted)
+        type: boolean
+        default: true
+  push:
+    branches: ['r2-dry/road-fc']
+
+concurrency:
+  group: r2-road-fc-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_run') && 'live' || 'manual' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  forecast:
+    if: (github.event_name != 'schedule' && github.event_name != 'workflow_run') || vars.ROAD_FC_R2 == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+    steps:
+      - name: Meter log, helpers
+        run: |
+          echo "METER_LOG=$RUNNER_TEMP/meter.log" >> "$GITHUB_ENV"
+          echo "PRELOAD=--import=$GITHUB_WORKSPACE/pipeline/lib/fetch-meter.mjs --import=$GITHUB_WORKSPACE/pipeline/lib/data-base.mjs" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        id: web
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: main
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts
+            src
+            public/climaGrid.json
+            package.json
+
+      - name: Producer present?
+        run: |
+          test -f "$RUNNER_TEMP/app/scripts/road/road-forecast.mjs" || { echo "scripts/road/road-forecast.mjs missing"; exit 1; }
+          npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund bz2@1 jsfive@0.4 > /dev/null
+
+      - name: Inputs from the old line (point/, read-only, sparse)
+        uses: actions/checkout@v4
+        with:
+          repository: jppetry/buscosun-data
+          ref: main
+          path: old
+          fetch-depth: 1
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: point
+          sparse-checkout-cone-mode: true
+
+      - name: Restore R2 inputs (radar/img, road/v1)
+        uses: actions/cache/restore@v4
+        with:
+          path: r2in
+          key: road-fc-in-${{ github.run_id }}
+          restore-keys: road-fc-in-
+
+      - name: Bootstrap from the old line (dry — always, under _dry/; live — only if R2 has no manifest yet)
+        run: |
+          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product road-fc --key-prefix _dry/ --work "$RUNNER_TEMP/boot"
+          else node pipeline/bin/bootstrap.mjs --product road-fc --if-missing --work "$RUNNER_TEMP/boot"; fi
+
+      - name: Tree (R2 + old-line point/) as a clone of a local remote
+        run: |
+          node pipeline/bin/materialize.mjs --product radar --dir r2in --only radar/img/v1/rv/ --prune
+          node pipeline/bin/materialize.mjs --product radar --dir r2in --only road/v1/ --prune
+          mkdir -p tree
+          cp -r r2in/. tree/
+          cp -r old/point tree/point
+          node pipeline/bin/materialize.mjs --product road-fc --dir tree --key-prefix "$KEY_PREFIX"
+          node pipeline/bin/materialize.mjs --product seed --dir tree --only road/fc/v1/static/
+          test -f tree/road/fc/v1/static/points.json || { echo "road/fc/v1/static/points.json missing"; exit 1; }
+          node pipeline/bin/local-remote.mjs tree
+
+      - name: Save R2 inputs
+        if: '!cancelled()'
+        uses: actions/cache/save@v4
+        with:
+          path: r2in
+          key: road-fc-in-${{ github.run_id }}
+
+      - name: Forecast and publish (producer unchanged, into the local remote)
+        env:
+          ROAD_FC: ${{ vars.ROAD_FC }}
+          ROAD_FC_ALWAYS: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+          LOG_KEY: ${{ secrets.LOG_KEY }}
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label road-fc --log-out "$RUNNER_TEMP/producer.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs \
+            scripts/road/road-forecast.mjs --data="$GITHUB_WORKSPACE/tree" --publish
+
+      - name: Encrypted producer log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-road-fc-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Publish to R2
+        env:
+          WEB_SHA: ${{ steps.web.outputs.sha }}
+        run: |
+          OLD_SHA="$(git -C old rev-parse HEAD)"
+          NODE_OPTIONS="$PRELOAD" node pipeline/bin/publish.mjs --product road-fc --dir tree --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" \
+            --inputs "{\"web\":\"$WEB_SHA\",\"point\":\"old line $OLD_SHA\",\"radar/img,road/v1\":\"R2\"}"
+
+      - name: Run status
+        if: always() && env.KEY_PREFIX == ''
+        env:
+          JOB_OUTCOME: ${{ job.status }}
+        run: node pipeline/bin/cron-status.mjs road-fc
+
+      - name: Dry run — compare with the old line, then delete _dry/
+        if: always() && env.KEY_PREFIX == '_dry/'
+        run: |
+          rc=0
+          node pipeline/bin/compare.mjs --products road-fc --key-prefix _dry/ || rc=$?
+          node pipeline/bin/drop.mjs --product road-fc --key-prefix _dry/
+          exit $rc

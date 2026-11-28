@@ -158,13 +158,39 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     if (ser[s.series][otherSide].has(s.slot)) return true;
     return s.slot > slots[0] && s.slot < slots.at(-1);
   };
+  // `compareRunPairs` {dir, re}: run directories named after the moment of the run (road-fc: minute) differ in name
+  // between the lines. Pair them by rank (newest ↔ newest) and compare the files inside by structure and values.
+  const skip = new Set();
+  const pairs = [];
+  if (product.compareRunPairs) {
+    const { dir, re } = product.compareRunPairs;
+    const runRe = new RegExp(re);
+    const runOf = (p) => (p.startsWith(`${dir}/`) ? p.slice(dir.length + 1).split('/')[0] : null);
+    const runsOf = (keys) => [...new Set(keys.map(runOf).filter((r) => r && runRe.test(r)))].sort().reverse();
+    const oRuns = runsOf(Object.keys(old)), nRuns = runsOf(r2Keys);
+    for (const p of [...Object.keys(old), ...r2Keys]) { const r = runOf(p); if (r && runRe.test(r)) skip.add(p); }
+    const n = Math.min(oRuns.length, nRuns.length);
+    for (let i = 0; i < n; i++) {
+      const o = oRuns[i], w = nRuns[i];
+      const oFiles = Object.keys(old).filter((p) => runOf(p) === o), wFiles = new Set(r2Keys.filter((p) => runOf(p) === w));
+      for (const p of oFiles) {
+        const q = `${dir}/${w}${p.slice(dir.length + 1 + o.length)}`;
+        if (wFiles.has(q)) { pairs.push([p, q]); wFiles.delete(q); } else res.missing.push(`${p} (run pair ${o}↔${w})`);
+      }
+      for (const q of wFiles) res.extra.push(`${q} (run pair ${o}↔${w})`);
+    }
+    res.rolled.onlyOld += oRuns.slice(n).length;
+    res.rolled.onlyR2 += nRuns.slice(n).length;
+    res.runPairs = oRuns.slice(0, n).map((o, i) => `${o}↔${nRuns[i]}`);
+  }
   const both = [];
   for (const p of Object.keys(old)) {
+    if (skip.has(p)) continue;
     if (m.files[p]) both.push(p);
     else if (inRange(p, 'r2')) (allowed(p) ? res.explained.push(`${p} (only old: ${allowed(p)})`) : res.missing.push(p));
     else res.rolled.onlyOld++;
   }
-  for (const p of r2Keys) if (!old[p]) {
+  for (const p of r2Keys) if (!old[p] && !skip.has(p)) {
     if (inRange(p, 'old')) (allowed(p) ? res.explained.push(`${p} (only R2: ${allowed(p)})`) : res.extra.push(p));
     else res.rolled.onlyR2++;
   }
@@ -194,6 +220,22 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     (why ? res.explained : res.differ).push(why ? `${p} (${why})` : `${p} — ${d}`);
   });
   for (const e of errors) res.differ.push(`${e.item} (${e.error.message})`);
+  // paired runs: same relative file, other run name → equal bytes, or equal structure and values without clock keys
+  const { errors: pe } = await r2.parallel(pairs, 8, async ([p, q]) => {
+    res.checked++;
+    const g = m.files[q][3];
+    if (g && g === old[p]) { res.equal++; return; }
+    const [ob, nb] = await Promise.all([oldBuf(p, branch), r2Buf(q)]);
+    if (!ob || !nb) { res.differ.push(`${q} (unreadable)`); return; }
+    if (gitBlobSha(nb) === old[p]) { res.equal++; return; }
+    let o, n;
+    try { o = JSON.parse(ob); n = JSON.parse(nb); } catch { res.differ.push(`${q} ↔ ${p} (not JSON, bytes differ)`); return; }
+    const d = firstDiff(strip(o, ignore), strip(n, ignore));
+    if (!d) { res.timingOnly++; return; }
+    const why = allowed(q);
+    (why ? res.explained : res.differ).push(why ? `${q} (${why})` : `${q} ↔ ${p} — ${d}`);
+  });
+  for (const e of pe) res.differ.push(`${e.item[1]} (${e.error.message})`);
   const ok = !res.missing.length && !res.extra.length && !res.differ.length;
   if (!quiet) {
     log(`${name}: ${res.checked} common · ${res.equal} byte-equal · ${res.timingOnly} equal except clock fields · ${res.explained.length} explained · ${res.differ.length} differ · ${res.missing.length} missing in R2 · ${res.extra.length} only in R2 · rolling-window edges: ${res.rolled.onlyOld} only old, ${res.rolled.onlyR2} only R2`);

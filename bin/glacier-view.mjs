@@ -7,7 +7,7 @@
 //   --view  additionally <root>/glacier/v1/static/<build>/ (the build index.json names, from the seed = branch `glacier`),
 //           like the old line's `view/` (data + static-branch)
 // Files already present with the manifest's sha are reused (actions/cache), so a warm run costs a few GETs.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -25,7 +25,7 @@ let failed = 0;
 for (const p of lines) {
   const m = await manifest.load(p.name, KP);
   if (!m) { log(`${p.name}: no manifest under '${KP || '/'}' — bootstrap first`); failed++; continue; }
-  const r = await materializeManifest(m, a.data, { keyPrefix: KP });
+  const r = await materializeManifest(m, a.data, { keyPrefix: KP, prune: p.prefixes });
   for (const e of r.errors.slice(0, 5)) log(`${p.name} ${e.item}: ${e.error.message}`);
   failed += r.errors.length;
   log(`${p.name}: ${r.files} files (${r.reused} reused, ${r.fetched} fetched)`);
@@ -47,9 +47,13 @@ if (a.view) {
   const idx = JSON.parse(readFileSync(join(a.data, 'glacier/v1/index.json'), 'utf8'));
   const build = idx?.static?.build;
   if (!build) { log('index.json names no static build'); process.exit(1); }
+  // static builds are kept next to the data (cached) and copied into a fresh view, so the view never carries stale files
+  const stat = join(a.data, '..', 'static');
+  const s2 = await materializeManifest(seed, stat, { filter: (p) => p.startsWith(`glacier/v1/static/${build}/`), prune: ['glacier/v1/static/'] });
+  rmSync(a.view, { recursive: true, force: true });
   mkdirSync(join(a.view, 'glacier/v1'), { recursive: true });
   cpSync(join(a.data, 'glacier/v1'), join(a.view, 'glacier/v1'), { recursive: true });
-  const s2 = await materializeManifest(seed, a.view, { filter: (p) => p.startsWith(`glacier/v1/static/${build}/`) });
+  if (s2.files) cpSync(join(stat, 'glacier/v1/static'), join(a.view, 'glacier/v1/static'), { recursive: true });
   failed += s2.errors.length;
   if (!s2.files) { log(`static build ${build} is not in the seed — refresh the seed (branch glacier)`); process.exit(1); }
   log(`view: static ${build} (${s2.files} files)`);
