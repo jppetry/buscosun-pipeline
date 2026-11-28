@@ -1,0 +1,30 @@
+# lag-probe — DWD → readable on cdn.buscosun-data.com (R2 line) vs jsDelivr @main (old line), jsDelivr 403/404 in
+# that window, TTFB of both from the runner. Every 4 h for 40 min (≈ 8 RV slots); results in _status/lag.json.
+name: lag-probe
+
+on:
+  schedule:
+    - cron: '20 1,5,9,13,17,21 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node bin/lag-probe.mjs --minutes 40

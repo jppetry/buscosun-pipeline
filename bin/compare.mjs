@@ -17,7 +17,7 @@ import * as manifest from '../lib/manifest.mjs';
 import { loadProduct, MUTABLE } from '../lib/cachePolicy.mjs';
 import { headSha, OLD_REPO } from '../lib/oldline.mjs';
 
-const { values: a } = parseArgs({ options: { products: { type: 'string', default: 'seed' }, sample: { type: 'string', default: '0' }, 'no-status': { type: 'boolean', default: false }, 'key-prefix': { type: 'string', default: '' } } });
+const { values: a } = parseArgs({ options: { products: { type: 'string', default: 'seed' }, sample: { type: 'string', default: '0' }, 'no-status': { type: 'boolean', default: false }, 'key-prefix': { type: 'string', default: '' }, slots: { type: 'string', default: '3' } } });
 const KP = a['key-prefix'];
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const log = (m) => console.log(`[compare] ${m}`);
@@ -37,6 +37,21 @@ async function fetchBuf(url) {
 }
 const oldUrl = (p, branch = 'main') => `https://raw.githubusercontent.com/jppetry/buscosun-data/${SHAS[branch]}/${p.split('/').map(encodeURIComponent).join('/')}`;
 const cdn = (p) => fetchBuf(r2.publicUrl(KP + p));
+
+/** Old-line tree under `prefixes`: { path: gitBlobSha1 } (tree only, blobless depth-1, no file contents). */
+function oldTree(prefixes, branch = 'main') {
+  const dir = mkdtempSync(join(tmpdir(), 'cmp-'));
+  const g = (args) => execFileSync('git', ['-c', 'credential.helper=', ...args], { cwd: dir, encoding: 'utf8', maxBuffer: 256 << 20, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+  g(['init', '-q']);
+  g(['fetch', '-q', '--depth=1', '--filter=blob:none', OLD_REPO, SHAS[branch]]);
+  const out = {};
+  for (const line of g(['ls-tree', '-r', SHAS[branch], '--', ...prefixes.map((p) => p.replace(/\/$/, ''))]).split('\n')) {
+    const m = /^\d+ blob ([0-9a-f]{40})\t(.+)$/.exec(line);
+    if (m) out[m[2]] = m[1];
+  }
+  return out;
+}
+const gitBlobSha = (buf) => createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
 
 /** Old-line key list under `prefixes` (tree only, blobless depth-1, no file contents). */
 function oldKeys(prefixes, branch = 'main') {
@@ -117,8 +132,85 @@ async function compareProduct(name) {
   return { ok, oldKeys: keys.length, missing, extra, manifestUpdated: m.updated, run: m.run, files };
 }
 
+// radar: byte equality of path-unique products for the newest N slots both lines hold. R2 bytes via S3 GET,
+// old-line bytes via their git blob sha1 (from the tree — no download from GitHub).
+const RADAR_SERIES = [
+  [/^radar\/rv\/composite_rv_(\d{8}_\d{4})\.tar$/, () => 'rv-tar'],
+  [/^radar\/img\/v1\/([^/]+)\/([^/]+)\/[^/]+\.png$/, (m) => `img/${m[1]}`, (m) => m[2]],
+  [/^road\/v1\/h24\/[^/]+\/([^/]+)\.json$/, () => 'road-h24'],
+];
+async function compareRadar(nSlots) {
+  const m = await manifest.load('radar', KP);
+  if (!m) return { ok: false, note: 'no manifest' };
+  const old = oldTree(['radar', 'road/v1']);
+  const classify = (p) => { for (const [re, ser, slot] of RADAR_SERIES) { const x = re.exec(p); if (x) return { series: ser(x), slot: slot ? slot(x) : x[1] }; } return null; };
+  const bySeries = {};
+  for (const [side, keys] of [['old', Object.keys(old)], ['r2', Object.keys(m.files)]]) for (const p of keys) {
+    const c = classify(p); if (!c) continue;
+    const s = ((bySeries[c.series] ??= {})[c.slot] ??= { old: new Set(), r2: new Set() });
+    s[side].add(p);
+  }
+  const res = {};
+  let ok = true;
+  for (const [series, slots] of Object.entries(bySeries).sort()) {
+    const common = Object.keys(slots).filter((k) => slots[k].old.size && slots[k].r2.size).sort().slice(-nSlots);
+    const r = { slots: common, files: 0, equal: 0, differ: [], onlyOld: [], onlyR2: [] };
+    const both = [];
+    for (const k of common) {
+      for (const p of slots[k].old) (slots[k].r2.has(p) ? both : r.onlyOld).push(p);
+      for (const p of slots[k].r2) if (!slots[k].old.has(p)) r.onlyR2.push(p);
+    }
+    const { errors } = await r2.parallel(both, 16, async (p) => {
+      const o = await r2.get(KP + p);
+      r.files++;
+      if (o && gitBlobSha(o.body) === old[p]) r.equal++; else r.differ.push(p);
+    });
+    for (const e of errors) r.differ.push(`${e.item} (${e.error.message})`);
+    if (r.differ.length || r.onlyOld.length || r.onlyR2.length) ok = false;
+    log(`radar ${series}: ${common.length} slots (${common[0] ?? '—'}…${common.at(-1) ?? '—'}), ${r.equal}/${r.files} identical, ${r.differ.length} differ, ${r.onlyOld.length} only old, ${r.onlyR2.length} only R2`);
+    res[series] = { ...r, differ: r.differ.slice(0, 20), onlyOld: r.onlyOld.slice(0, 20), onlyR2: r.onlyR2.slice(0, 20), nDiffer: r.differ.length, nOnlyOld: r.onlyOld.length, nOnlyR2: r.onlyR2.length };
+  }
+  return { ok, series: res };
+}
+
+// obs: same stamp → same value. Structure and values, not bytes (builtAt and timing differ between the lines).
+async function compareObs() {
+  const product = loadProduct('obs');
+  const m = await manifest.load('obs', KP);
+  if (!m) return { ok: false, note: 'no manifest' };
+  const both = async (p) => { const [ob, nb] = await Promise.all([fetchBuf(oldUrl(p)), r2.get(KP + p)]); return [ob && JSON.parse(ob), nb && JSON.parse(nb.body)]; };
+  const out = { series: {}, latest: null };
+  let ok = true;
+  for (const p of Object.keys(m.files).filter((k) => k.startsWith('obs/v1/series/')).sort()) {
+    const [o, n] = await both(p);
+    if (!o || !n) { out.series[p] = { ok: false, note: 'missing' }; ok = false; continue; }
+    const step = o.step === 'P1D' ? 86_400_000 : Number(/PT(\d+)M/.exec(o.step)?.[1] ?? 10) * 60_000;
+    const cells = (d) => { const map = new Map(); const t0 = Date.parse(d.t0); for (const [id, vars] of Object.entries(d.stations)) for (const [v, arr] of Object.entries(vars)) arr.forEach((x, i) => { if (x != null) map.set(`${id}|${v}|${t0 + i * step}`, x); }); return map; };
+    const oc = cells(o), nc = cells(n);
+    let common = 0, equal = 0; const diff = [];
+    for (const [k, x] of oc) if (nc.has(k)) { common++; if (nc.get(k) === x) equal++; else if (diff.length < 10) diff.push(`${k}: ${x} vs ${nc.get(k)}`); }
+    const r = { ok: common > 0 && equal === common, common, equal, onlyOld: oc.size - common, onlyR2: nc.size - common, t0: [o.t0, n.t0], diff };
+    if (!r.ok) ok = false;
+    out.series[p] = r;
+    log(`obs ${p.slice(14)}: ${equal}/${common} common values equal · only old ${r.onlyOld}, only R2 ${r.onlyR2}`);
+  }
+  const [o, n] = await both('obs/v1/latest.json');
+  let same = 0, equal = 0; const diff = [];
+  for (const [id, e] of Object.entries(o.stations)) {
+    const f = n.stations[id];
+    if (!f || !e.t || f.t !== e.t) continue;
+    same++;
+    if (JSON.stringify(e.v) === JSON.stringify(f.v)) equal++; else if (diff.length < 10) diff.push(id);
+  }
+  out.latest = { ok: same > 0 && equal === same, stationsOld: Object.keys(o.stations).length, stationsR2: Object.keys(n.stations).length, sameStamp: same, equal, diff, builtAt: [o.builtAt, n.builtAt] };
+  if (!out.latest.ok) ok = false;
+  log(`obs latest: ${equal}/${same} stations with the same stamp have equal values · stations old ${out.latest.stationsOld}, R2 ${out.latest.stationsR2}`);
+  void product;
+  return { ok, ...out };
+}
+
 const report = { schema: 1, checkedAt: new Date().toISOString(), oldLine: SHAS, products: {} };
-for (const p of a.products.split(',').filter(Boolean)) report.products[p] = p === 'seed' ? await compareSeed(Number(a.sample)) : await compareProduct(p);
+for (const p of a.products.split(',').filter(Boolean)) report.products[p] = p === 'seed' ? await compareSeed(Number(a.sample)) : p === 'radar' ? await compareRadar(Number(a.slots)) : p === 'obs' ? await compareObs() : await compareProduct(p);
 report.ok = Object.values(report.products).every((r) => r.ok);
 if (!a['no-status'] && !KP) await r2.put('_status/compare.json', JSON.stringify(report, null, 1) + '\n', { contentType: 'application/json', cacheControl: MUTABLE });
 log(`${report.ok ? 'OK' : 'DIFFERENCES'} · Class A ${r2.stats.classA}, Class B ${r2.stats.classB}`);

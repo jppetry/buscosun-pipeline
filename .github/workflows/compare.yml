@@ -9,7 +9,7 @@ on:
     inputs:
       products:
         description: Comma-separated products (seed = seed stage 1)
-        default: seed,citytemp
+        default: seed,citytemp,radar,obs
       sample:
         description: Seed keys to sample (0 = all)
         default: '0'
@@ -35,6 +35,6 @@ jobs:
         with:
           node-version: '22'
       - env:
-          PRODUCTS: ${{ inputs.products || 'seed,citytemp' }}
+          PRODUCTS: ${{ inputs.products || 'seed,citytemp,radar,obs' }}
           SAMPLE: ${{ inputs.sample || '200' }}
         run: node bin/compare.mjs --products "$PRODUCTS" --sample "$SAMPLE"
