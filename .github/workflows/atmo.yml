@@ -1,0 +1,156 @@
+# atmo — R2 line (pattern W). Same producer (main, as ATMO_PRODUCER_REF of the old line), same cron minutes as the old
+# line's atmo.yml. The store (atmo/v1) comes from R2; atmo-build.mjs runs unchanged on it; bin/publish.mjs replaces
+# atmo-publish.mjs (tiles → run.json → index.json → manifest → deletes of the run that left the index).
+#
+# Switch: cron only with repo variable ATMO_R2=1. Dispatch (default dry) and pushes to r2-dry/atmo run a dry run under
+# _dry/ that is compared with the old line and then deleted.
+name: atmo
+
+on:
+  schedule:
+    - cron: '20,50 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: Dry run under _dry/ (compared, then deleted)
+        type: boolean
+        default: true
+  push:
+    branches: ['r2-dry/atmo']
+
+concurrency:
+  group: r2-atmo-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  atmo:
+    if: github.event_name != 'schedule' || vars.ATMO_R2 == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+      LOG_KEY: ${{ secrets.LOG_KEY }}
+    steps:
+      - name: Meter log, helpers
+        run: |
+          echo "METER_LOG=$RUNNER_TEMP/meter.log" >> "$GITHUB_ENV"
+          echo "PRELOAD=--import=$GITHUB_WORKSPACE/pipeline/lib/fetch-meter.mjs --import=$GITHUB_WORKSPACE/pipeline/lib/data-base.mjs" >> "$GITHUB_ENV"
+          echo "STORE=$GITHUB_WORKSPACE/tree/atmo/v1" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        id: web
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: main
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts/atmo
+            scripts/lib
+            src/atmosphere/atmoContract.ts
+            src/countryProfiles.ts
+            src/sources/gribDecode.ts
+            package.json
+
+      - name: Producer present?
+        id: app
+        run: |
+          cd "$RUNNER_TEMP/app"
+          for f in scripts/atmo/atmo-build.mjs scripts/atmo/atmoWorker.mjs src/atmosphere/atmoContract.ts src/sources/gribDecode.ts; do
+            if [ ! -f "$f" ]; then echo "producer missing ($f) — end without error"; echo "ready=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          done
+          echo "ready=1" >> "$GITHUB_OUTPUT"
+
+      - name: Bootstrap from the old line (dry — always, under _dry/; live — only if R2 has no manifest yet)
+        if: steps.app.outputs.ready == '1'
+        run: |
+          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product atmo --key-prefix _dry/ --work "$RUNNER_TEMP/boot"
+          else node pipeline/bin/bootstrap.mjs --product atmo --if-missing --work "$RUNNER_TEMP/boot"; fi
+
+      - name: Restore store
+        if: steps.app.outputs.ready == '1' && env.KEY_PREFIX == ''
+        uses: actions/cache/restore@v4
+        with:
+          path: tree
+          key: atmo-tree-${{ github.run_id }}
+          restore-keys: atmo-tree-
+
+      - name: Store from R2
+        if: steps.app.outputs.ready == '1'
+        run: |
+          node pipeline/bin/materialize.mjs --product atmo --dir tree --key-prefix "$KEY_PREFIX" --only atmo/v1/ --prune
+          mkdir -p "$STORE"
+
+      - name: Run due?
+        id: due
+        if: steps.app.outputs.ready == '1'
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label atmo-check --last-line "$RUNNER_TEMP/due.json" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/atmo/atmo-build.mjs --store="$STORE" --check
+          RUN=$(node -e "try{const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(/^\d{10}$/.test(j.due||'')?j.due:'')}catch{}" "$RUNNER_TEMP/due.json")
+          echo "run due: ${RUN:-no}"; echo "run=$RUN" >> "$GITHUB_OUTPUT"
+
+      - name: Build (producer unchanged)
+        id: build
+        if: steps.due.outputs.run != ''
+        env:
+          RUN: ${{ steps.due.outputs.run }}
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label atmo-build --log-out "$RUNNER_TEMP/producer.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/atmo/atmo-build.mjs \
+            --store="$STORE" --run="$RUN" --jobs=4
+
+      - name: Encrypted producer log
+        if: always() && steps.due.outputs.run != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-atmo-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Publish to R2
+        if: steps.due.outputs.run != '' && steps.build.outcome == 'success'
+        env:
+          WEB_SHA: ${{ steps.web.outputs.sha }}
+        run: NODE_OPTIONS="$PRELOAD" node pipeline/bin/publish.mjs --product atmo --dir tree --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" --inputs "{\"web\":\"$WEB_SHA\"}"
+
+      - name: Save store (only after a build — otherwise the restored cache is still current)
+        if: env.KEY_PREFIX == '' && !cancelled() && steps.build.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: tree
+          key: atmo-tree-${{ github.run_id }}
+
+      - name: Run status
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == ''
+        env:
+          JOB_OUTCOME: ${{ job.status }}
+        run: node pipeline/bin/cron-status.mjs atmo
+
+      - name: Dry run — compare with the old line, then delete _dry/
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
+        run: |
+          rc=0
+          node pipeline/bin/compare.mjs --products atmo --key-prefix _dry/ || rc=$?
+          node pipeline/bin/drop.mjs --product atmo --key-prefix _dry/
+          exit $rc

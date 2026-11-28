@@ -1,0 +1,12 @@
+{
+  "name": "atmo",
+  "note": "Pattern W. atmo-build.mjs runs unchanged on the store materialised from R2 (tree/atmo/v1); atmo-publish.mjs is replaced by bin/publish.mjs (same copy filter: no .build/, no *.tmp).",
+  "oldWorkflow": "atmo.yml",
+  "cron": "20,50 * * * *",
+  "prefixes": ["atmo/v1/"],
+  "exclude": ["**/.build/**", "**/*.tmp"],
+  "pointers": ["atmo/v1/*/run.json", "atmo/v1/index.json"],
+  "immutable": ["atmo/v1/20*/t/*.bin", "atmo/v1/20*/sfc/*.bin", "atmo/v1/20*/foehn.json"],
+  "slackSec": 0,
+  "inputs": {}
+}

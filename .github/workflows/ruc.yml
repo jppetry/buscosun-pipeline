@@ -1,0 +1,155 @@
+# ruc — R2 line (pattern W). Same producer (main), same cron minute as the old line's ruc.yml. The store (ruc/v1)
+# comes from R2; ruc-build.mjs runs unchanged on it; bin/publish.mjs replaces ruc-publish.mjs (no jsDelivr purge or
+# warm-up: fixed paths carry max-age=30). The station catalogue obs/v1/stations.json is read from R2 (obs is live).
+# The cell cache (actions/cache key ruc-cells-v1) is this repo's own.
+#
+# Switch: cron only with repo variable RUC_R2=1. Dispatch (default dry) and pushes to r2-dry/ruc run a dry run under
+# _dry/ that is compared with the old line and then deleted.
+name: ruc
+
+on:
+  schedule:
+    - cron: '52 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: Dry run under _dry/ (compared, then deleted)
+        type: boolean
+        default: true
+  push:
+    branches: ['r2-dry/ruc']
+
+concurrency:
+  group: r2-ruc-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ruc:
+    if: github.event_name != 'schedule' || vars.RUC_R2 == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+      LOG_KEY: ${{ secrets.LOG_KEY }}
+    steps:
+      - name: Meter log, helpers
+        run: |
+          echo "METER_LOG=$RUNNER_TEMP/meter.log" >> "$GITHUB_ENV"
+          echo "PRELOAD=--import=$GITHUB_WORKSPACE/pipeline/lib/fetch-meter.mjs --import=$GITHUB_WORKSPACE/pipeline/lib/data-base.mjs" >> "$GITHUB_ENV"
+          echo "STORE=$GITHUB_WORKSPACE/tree/ruc/v1" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        id: web
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: main
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts
+            src
+            package.json
+
+      - name: Producer present?
+        id: app
+        run: |
+          cd "$RUNNER_TEMP/app"
+          for f in scripts/ruc/ruc-build.mjs src/point/rucFormat.ts src/sources/gribDecode.ts; do
+            if [ ! -f "$f" ]; then echo "producer missing ($f) — end without error"; echo "ready=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          done
+          echo "ready=1" >> "$GITHUB_OUTPUT"
+
+      - name: Cell cache (CLAT/CLON of the RUC grid)
+        if: steps.app.outputs.ready == '1'
+        uses: actions/cache@v4
+        with:
+          path: cache
+          key: ruc-cells-v1
+
+      - name: Bootstrap from the old line (dry — always, under _dry/; live — only if R2 has no manifest yet)
+        if: steps.app.outputs.ready == '1'
+        run: |
+          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product ruc --key-prefix _dry/ --work "$RUNNER_TEMP/boot"
+          else node pipeline/bin/bootstrap.mjs --product ruc --if-missing --work "$RUNNER_TEMP/boot"; fi
+
+      - name: Restore store
+        if: steps.app.outputs.ready == '1' && env.KEY_PREFIX == ''
+        uses: actions/cache/restore@v4
+        with:
+          path: tree
+          key: ruc-tree-${{ github.run_id }}
+          restore-keys: ruc-tree-
+
+      - name: Store from R2, station catalogue from R2 (obs live)
+        if: steps.app.outputs.ready == '1'
+        run: |
+          node pipeline/bin/materialize.mjs --product ruc --dir tree --key-prefix "$KEY_PREFIX" --only ruc/v1/ --prune
+          mkdir -p "$STORE"
+          if ! curl -fsSL --max-time 30 -o obs-stations.json "${R2_PUBLIC_BASE:-https://cdn.buscosun-data.com}/obs/v1/stations.json"; then
+            echo "obs/v1/stations.json unreadable — build without station series"; rm -f obs-stations.json
+          fi
+
+      - name: Build (producer unchanged)
+        id: build
+        if: steps.app.outputs.ready == '1'
+        run: |
+          OBS=""; if [ -f obs-stations.json ]; then OBS="--obs=$GITHUB_WORKSPACE/obs-stations.json"; fi
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label ruc-build --log-out "$RUNNER_TEMP/producer.log.enc" --last-line "$RUNNER_TEMP/build.json" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/ruc/ruc-build.mjs \
+            --store="$STORE" --cache="$GITHUB_WORKSPACE/cache" $OBS
+          CHANGED=$(node -e "try{const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(j.changed?'1':'0')}catch{process.stdout.write('0')}" "$RUNNER_TEMP/build.json")
+          echo "changed: $CHANGED"; echo "changed=$CHANGED" >> "$GITHUB_OUTPUT"
+
+      - name: Encrypted producer log
+        if: always() && steps.app.outputs.ready == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-ruc-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Publish to R2
+        if: steps.build.outputs.changed == '1'
+        env:
+          WEB_SHA: ${{ steps.web.outputs.sha }}
+        run: NODE_OPTIONS="$PRELOAD" node pipeline/bin/publish.mjs --product ruc --dir tree --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" --inputs "{\"web\":\"$WEB_SHA\",\"obs/v1/stations.json\":\"R2\"}"
+
+      - name: Save store (only after a publish)
+        if: env.KEY_PREFIX == '' && !cancelled() && steps.build.outputs.changed == '1'
+        uses: actions/cache/save@v4
+        with:
+          path: tree
+          key: ruc-tree-${{ github.run_id }}
+
+      - name: Run status
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == ''
+        env:
+          JOB_OUTCOME: ${{ job.status }}
+        run: node pipeline/bin/cron-status.mjs ruc
+
+      - name: Dry run — compare with the old line, then delete _dry/
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
+        run: |
+          rc=0
+          node pipeline/bin/compare.mjs --products ruc --key-prefix _dry/ || rc=$?
+          node pipeline/bin/drop.mjs --product ruc --key-prefix _dry/
+          exit $rc

@@ -1,0 +1,13 @@
+{
+  "name": "ruc",
+  "note": "Pattern W. ruc-build.mjs runs unchanged on the store materialised from R2 (tree/ruc/v1); ruc-publish.mjs is replaced by bin/publish.mjs (same copy filter: no .build/, no *.tmp[-n]); no jsDelivr purge/warm-up (RUC_CDN_SYNC has no R2 meaning). obs/v1/stations.json is read from R2 (obs live).",
+  "oldWorkflow": "ruc.yml",
+  "cron": "52 * * * *",
+  "prefixes": ["ruc/v1/"],
+  "exclude": ["**/.build/**", "**/*.tmp", "**/*.tmp-*"],
+  "pointers": ["ruc/v1/*/run.json", "ruc/v1/latest.json"],
+  "immutable": ["ruc/v1/20*/*.png", "ruc/v1/stations/20*-*.png", "ruc/v1/stations/catalog-*.json"],
+  "compareIgnore": ["builtAtMs", "timing"],
+  "slackSec": 0,
+  "inputs": { "obs/v1/stations.json": "R2 (obs live)" }
+}

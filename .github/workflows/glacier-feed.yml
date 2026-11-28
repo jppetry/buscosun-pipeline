@@ -138,8 +138,8 @@ jobs:
             --index-patch patch/index-patch.json --status-patch patch/status-patch.json \
             --key-prefix "$KEY_PREFIX" --etags "$RUNNER_TEMP/etags.json" --run "$GITHUB_RUN_ID"
 
-      - name: Save glacier tree
-        if: steps.app.outputs.ready == '1' && env.KEY_PREFIX == '' && !cancelled()
+      - name: Save glacier tree (only after a publish — otherwise the restored cache is still current)
+        if: env.KEY_PREFIX == '' && !cancelled() && steps.run.outputs.wrote != '' && steps.run.outputs.wrote != '0'
         uses: actions/cache/save@v4
         with:
           path: gl
