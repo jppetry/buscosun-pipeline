@@ -12,5 +12,15 @@
     "glacier/v1/season/*/*/*.json"
   ],
   "pointers": [],
-  "slackSec": 0
+  "slackSec": 0,
+  "compareUnordered": true,
+  "compareRunPairs": [
+    {
+      "dir": "glacier/v1/season/*/*",
+      "re": "^\\d{8}T\\d{4}Z\\.json$"
+    }
+  ],
+  "compareIgnore": [
+    "stand"
+  ]
 }

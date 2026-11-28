@@ -124,9 +124,10 @@ const seriesOf = (p) => {
   const series = p.split('/').map((s) => (/\d{8}/.test(s) ? (slot.push(s), '*') : s)).join('/');
   return slot.length ? { series, slot: slot.join('/') } : null;
 };
-function strip(v, ignore) {
-  if (Array.isArray(v)) return v.map((x) => strip(x, ignore));
-  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().filter((k) => !ignore.has(k)).map((k) => [k, strip(v[k], ignore)]));
+function strip(v, ignore, unordered = false) {
+  // unordered: lists compared as multisets (producers that work items in parallel append in completion order)
+  if (Array.isArray(v)) { const a = v.map((x) => strip(x, ignore, unordered)); return unordered ? a.map((x) => JSON.stringify(x)).sort().map((x) => JSON.parse(x)) : a; }
+  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().filter((k) => !ignore.has(k)).map((k) => [k, strip(v[k], ignore, unordered)]));
   return v;
 }
 function firstDiff(a, b, path = '') {
@@ -169,7 +170,15 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
   // between the lines. Pair them by rank (newest ↔ newest) and compare the files inside by structure and values.
   const skip = new Set();
   const pairs = [];
-  for (const { dir, re } of [product.compareRunPairs ?? []].flat()) {
+  // `dir` may hold `*` (one segment): every concrete directory it matches is paired on its own (glacier season/<y>/<region>).
+  const pairSpecs = [];
+  for (const spec of [product.compareRunPairs ?? []].flat()) {
+    if (!spec.dir.includes('*')) { pairSpecs.push(spec); continue; }
+    const depth = spec.dir.split('/').length, dre = globRe(spec.dir);
+    const dirs = new Set([...Object.keys(old), ...r2Keys].map((k) => k.split('/').slice(0, depth).join('/')).filter((d) => dre.test(d)));
+    for (const d of dirs) pairSpecs.push({ dir: d, re: spec.re });
+  }
+  for (const { dir, re } of pairSpecs) {
     const runRe = new RegExp(re);
     const runOf = (p) => (p.startsWith(`${dir}/`) ? p.slice(dir.length + 1).split('/')[0] : null);
     const runsOf = (keys) => [...new Set(keys.map(runOf).filter((r) => r && runRe.test(r)))].sort().reverse();
@@ -202,7 +211,7 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     return [ob && sig(ob), nb && sig(nb)];
   })());
   const judge = async (label, o, n) => {
-    const d = firstDiff(strip(o, ignore), strip(n, ignore));
+    const d = firstDiff(strip(o, ignore, !!product.compareUnordered), strip(n, ignore, !!product.compareUnordered));
     if (!d) { res.timingOnly++; return; }
     const io = inputsOf(o), inn = inputsOf(n);
     const k = io.findIndex((x, i) => x !== inn[i] && x !== undefined);
@@ -237,7 +246,7 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     if (immutable || !isDoc(p)) {
       if (!g) { const b = await r2Buf(p); g = b ? gitBlobSha(b) : null; }
       if (g === old[p]) { res.equal++; return; }
-      if (immutable || !isDoc(p)) {
+      if (!isDoc(p)) {
         if (binIn && binIn.re.test(p)) { binDeferred.push(p); return; }
         const why = allowed(p);
         (why ? res.explained : res.differ).push(why ? `${p} (${why})` : `${p} (bytes differ${immutable ? ', path-unique' : ''})`);

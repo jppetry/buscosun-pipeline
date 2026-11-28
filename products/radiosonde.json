@@ -19,6 +19,7 @@
   "slackSec": 0,
   "inputs": {},
   "compareAllow": {
-    "radiosonde/v1/state.json": "processed = DWD listing at the moment of the run; the lines list minutes apart (timing, internal bookkeeping, the app does not read it)"
+    "radiosonde/v1/state.json": "processed = DWD listing at the moment of the run; the lines list minutes apart (timing, internal bookkeeping, the app does not read it)",
+    "radiosonde/v1/index.json": "soundings list cut at the 96 h retention at the moment of the run; the lines run minutes apart, so a sounding at the edge can still be listed in one line (the sounding files themselves are compared one by one)"
   }
 }
