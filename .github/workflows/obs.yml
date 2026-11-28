@@ -1,0 +1,93 @@
+# obs — R2 line (pattern S). Same structure as the old line: one long-running job (340 min), successor dispatched
+# at the end, watchdog every 20 min (obs-watchdog.yml), same poll slots per source.
+# obs-mirror.mjs runs from buscosun-web feat/r2-publish with PUBLISH_TARGET=r2: per change bin/r2-publish-cmd.mjs
+# uploads only files whose content changed (no jsDelivr purges). State obs/v1 comes from R2. Off: OBS_R2_KILL=1.
+name: obs
+
+on:
+  workflow_dispatch: {}
+
+concurrency:
+  group: r2-obs
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  mirror:
+    if: vars.OBS_R2_KILL != '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ github.workspace }}/app
+          ref: ${{ vars.WEB_REF || 'feat/r2-publish' }}
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts/obs
+            package.json
+
+      - name: Prepare (state from R2, self-test)
+        run: |
+          node pipeline/bin/materialize.mjs --product obs --dir tree
+          mkdir -p "$RUNNER_TEMP/store"
+          if [ -d tree/obs/v1 ]; then cp -r tree/obs/v1/. "$RUNNER_TEMP/store/"; fi
+          node app/scripts/obs/obs-mirror.mjs --self-test | tail -1
+
+      - name: Mirror
+        env:
+          PUBLISH_TARGET: r2
+          R2_PUBLISH_CMD: ${{ github.workspace }}/pipeline/bin/r2-publish-cmd.mjs
+          R2_STATE_DIR: ${{ runner.temp }}/r2-state
+          GEOSPHERE_MAX_PER_H: ${{ vars.OBS_R2_GEOSPHERE_MAX_PER_H || '80' }}
+          METER_LOG: ${{ runner.temp }}/meter.log
+          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs
+          LOG_KEY: ${{ secrets.LOG_KEY }}
+        run: |
+          node pipeline/bin/quiet.mjs --label obs --log-out "$RUNNER_TEMP/producer.log.enc" -- \
+            node app/scripts/obs/obs-mirror.mjs --store="$RUNNER_TEMP/store" --repo=tree --push --minutes=340
+
+      - name: Final status
+        if: always()
+        env:
+          R2_STATE_DIR: ${{ runner.temp }}/r2-state
+          METER_LOG: ${{ runner.temp }}/meter.log
+        run: node pipeline/bin/job-status.mjs obs
+
+      - name: Encrypted producer log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-obs-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Start successor
+        if: ${{ !cancelled() && vars.OBS_R2_KILL != '1' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -s -o /dev/null -w "dispatch: HTTP %{http_code}\n" -X POST \
+            -H "authorization: Bearer $GH_TOKEN" -H "accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/obs.yml/dispatches" \
+            -d '{"ref":"main"}'

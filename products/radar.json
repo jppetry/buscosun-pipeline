@@ -1,0 +1,26 @@
+{
+  "name": "radar",
+  "note": "Pattern S. radar-mirror.mjs (buscosun-web feat/r2-publish, PUBLISH_TARGET=r2) calls bin/r2-publish-cmd.mjs per slot. Includes road/v1 and lightning.",
+  "oldWorkflow": "radar.yml",
+  "prefixes": ["radar/", "road/v1/"],
+  "exclude": ["**/*.tmp-*", "**/*.tmp-*/**"],
+  "pointers": ["radar/img/v1/*/*/meta.json", "road/v1/state.json", "radar/status.json", "road/v1/status.json"],
+  "immutable": [
+    "radar/rv/composite_rv_*.tar",
+    "radar/konrad3d/KONRAD3D_*.xml",
+    "radar/img/v1/*/*/*",
+    "road/v1/obs/*.json",
+    "road/v1/hz/*.json",
+    "road/v1/quarantine/*.json",
+    "road/v1/h24/*/*.json"
+  ],
+  "volatile": {
+    "radar/status.json": ["updatedAt"],
+    "road/v1/status.json": ["updatedAt"]
+  },
+  "slackSec": 300,
+  "inputs": {
+    "road/fc/v1": "old line until road-fc is ported (refreshed at most every 120 s)",
+    "index.json, runs/": "old line until build is ported (refreshed at most every 120 s)"
+  }
+}

@@ -27,8 +27,24 @@ test('glob', () => {
 test('diff: hash skip, gone → pending, previous pending deleted unless back', () => {
   const prev = { files: { a: ['1', 1], b: ['2', 1], c: ['3', 1] }, pendingDelete: ['x', 'y'] };
   const next = { a: ['1', 1], b: ['9', 1], y: ['5', 1] };
-  const d = diff(prev, next);
+  const d = diff(prev, next, { now: 1000 });
   assert.deepEqual(d.changed.sort(), ['b', 'y']);
-  assert.deepEqual(d.gone, ['c']);
-  assert.deepEqual(d.toDelete, ['x']);
+  assert.deepEqual(d.due, ['x']);
+  assert.deepEqual(d.pending, [['c', new Date(1000).toISOString()]]);
+});
+
+test('diff: semantic hash keeps timestamp-only changes', () => {
+  const prev = { files: { s: ['old', 10, 'sem1'], t: ['o', 1, 'semA'] } };
+  const next = { s: ['new', 11, 'sem1'], t: ['n', 1, 'semB'] };
+  const d = diff(prev, next);
+  assert.deepEqual(d.kept, ['s']);
+  assert.deepEqual(d.changed, ['t']);
+});
+
+test('diff: time slack holds deletes until it has passed', () => {
+  const t = Date.parse('2026-11-28T10:00:00Z');
+  const prev = { files: {}, pendingDelete: [['old', '2026-11-28T09:56:00Z'], ['older', '2026-11-28T09:54:00Z']] };
+  const d = diff(prev, {}, { slackMs: 300_000, now: t });
+  assert.deepEqual(d.due, ['older']);
+  assert.deepEqual(d.pending, [['old', '2026-11-28T09:56:00.000Z']]);
 });

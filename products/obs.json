@@ -1,0 +1,14 @@
+{
+  "name": "obs",
+  "note": "Pattern S. obs-mirror.mjs (buscosun-web feat/r2-publish, PUBLISH_TARGET=r2) calls bin/r2-publish-cmd.mjs per change; no purges. obs/README.md stays the seeded file.",
+  "oldWorkflow": "obs.yml",
+  "prefixes": ["obs/v1/"],
+  "exclude": ["**/*.tmp-*"],
+  "pointers": ["obs/v1/stations.json", "obs/v1/latest.json", "obs/v1/state.json", "obs/v1/status.json"],
+  "immutable": [],
+  "volatile": {
+    "obs/v1/stations.json": ["builtAt"],
+    "obs/v1/status.json": ["updatedAt"]
+  },
+  "slackSec": 0
+}

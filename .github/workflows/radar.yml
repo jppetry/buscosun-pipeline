@@ -1,0 +1,123 @@
+# radar — R2 line (pattern S, design §5). Same structure as the old line: ONE long-running job (RUN_MINUTES 345),
+# self-dispatch of the successor at the end, hourly watchdog (radar-watchdog.yml), same polling.
+# radar-mirror.mjs runs from buscosun-web feat/r2-publish with PUBLISH_TARGET=r2: per slot it calls
+# bin/r2-publish-cmd.mjs instead of commit/push. Includes road/v1 and lightning (hooks of the mirror).
+#
+# State: radar/ + road/v1/ come from R2 (manifest). Inputs of other products (road/fc/v1, index.json, runs/) come from
+# the old line (read-only sparse clone, refreshed after publishes, E-R2-4). Env = what the old line DEPLOYS
+# (RADAR_HD250_SRC hx, not the template value px250).
+# GeoSphere: INCA /metadata every INCA_CHECK_SEC (old line: 45 s) plus a per-hour cap in lib/fetch-meter.mjs, so both
+# lines together stay under 200/h (docs/deviations.md). Off: repo variable RADAR_R2_KILL=1.
+name: radar
+
+on:
+  workflow_dispatch: {}
+
+concurrency:
+  group: r2-radar
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  mirror:
+    if: vars.RADAR_R2_KILL != '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ github.workspace }}/app
+          ref: ${{ vars.WEB_REF || 'feat/r2-publish' }}
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts
+            src
+            package.json
+
+      - name: Parser package (jsfive)
+        run: cd app && npm install --no-save --no-audit --no-fund jsfive@0.4 > /dev/null
+
+      - name: Inputs from the old line (read-only, sparse)
+        uses: actions/checkout@v4
+        with:
+          repository: jppetry/buscosun-data
+          ref: main
+          path: inputs
+          fetch-depth: 1
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: |
+            runs
+            road/fc/v1
+          sparse-checkout-cone-mode: true
+
+      - name: Working tree (R2 state + input links)
+        run: |
+          mkdir -p root/road
+          ln -s "$GITHUB_WORKSPACE/inputs/index.json" root/index.json
+          ln -s "$GITHUB_WORKSPACE/inputs/runs" root/runs
+          ln -s "$GITHUB_WORKSPACE/inputs/road/fc" root/road/fc
+          node pipeline/bin/materialize.mjs --product radar --dir root
+
+      - name: Mirror
+        working-directory: root
+        env:
+          RUN_MINUTES: '345'
+          POLL_SEC: '10'
+          KEEP: '12'
+          BRANCH: main
+          APP_DIR: ${{ github.workspace }}/app
+          RADAR_IMG_DUAL: '1'
+          RADAR_HD250: '1'
+          RADAR_HD250_SRC: 'hx'
+          RADAR_LOG_NATIVE: '1'
+          RADAR_CLUTTER: '1'
+          GITHUB_TOKEN: ${{ github.token }}
+          WORKFLOW_FILE: radar.yml
+          PUBLISH_TARGET: r2
+          R2_PUBLISH_CMD: ${{ github.workspace }}/pipeline/bin/r2-publish-cmd.mjs
+          R2_STATE_DIR: ${{ runner.temp }}/r2-state
+          R2_INPUT_REFRESH_DIR: ${{ github.workspace }}/inputs
+          INCA_CHECK_SEC: ${{ vars.RADAR_R2_INCA_CHECK_SEC || '120' }}
+          GEOSPHERE_MAX_PER_H: ${{ vars.RADAR_R2_GEOSPHERE_MAX_PER_H || '40' }}
+          METER_LOG: ${{ runner.temp }}/meter.log
+          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs
+          LOG_KEY: ${{ secrets.LOG_KEY }}
+        run: |
+          node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label radar --log-out "$RUNNER_TEMP/producer.log.enc" -- \
+            node "$GITHUB_WORKSPACE/app/scripts/radar-mirror/radar-mirror.mjs"
+
+      - name: Final status
+        if: always()
+        env:
+          R2_STATE_DIR: ${{ runner.temp }}/r2-state
+          METER_LOG: ${{ runner.temp }}/meter.log
+        run: node pipeline/bin/job-status.mjs radar
+
+      - name: Encrypted producer log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-radar-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
