@@ -87,7 +87,7 @@ jobs:
           sparse-checkout: point
           sparse-checkout-cone-mode: true
 
-      - name: Restore R2 inputs (radar/img, road/v1)
+      - name: Restore inputs
         uses: actions/cache/restore@v4
         with:
           path: r2in
@@ -99,19 +99,17 @@ jobs:
           if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product road-fc --key-prefix _dry/ --work "$RUNNER_TEMP/boot"
           else node pipeline/bin/bootstrap.mjs --product road-fc --if-missing --work "$RUNNER_TEMP/boot"; fi
 
-      - name: Tree (R2 + old-line point/) as a clone of a local remote
+      - name: Tree (inputs from R2 where live, else the old line) as a clone of a local remote
         run: |
-          node pipeline/bin/materialize.mjs --product radar --dir r2in --only radar/img/v1/rv/ --prune
-          node pipeline/bin/materialize.mjs --product radar --dir r2in --only road/v1/ --prune
+          node pipeline/bin/inputs.mjs --dir r2in --old old --prefixes point/,radar/img/v1/rv/,road/v1/ --out "$RUNNER_TEMP/inputs.json"
           mkdir -p tree
           cp -r r2in/. tree/
-          cp -r old/point tree/point
           node pipeline/bin/materialize.mjs --product road-fc --dir tree --key-prefix "$KEY_PREFIX"
           node pipeline/bin/materialize.mjs --product seed --dir tree --only road/fc/v1/static/
           test -f tree/road/fc/v1/static/points.json || { echo "road/fc/v1/static/points.json missing"; exit 1; }
           node pipeline/bin/local-remote.mjs tree
 
-      - name: Save R2 inputs
+      - name: Save inputs
         if: '!cancelled()'
         uses: actions/cache/save@v4
         with:
@@ -142,9 +140,10 @@ jobs:
         env:
           WEB_SHA: ${{ steps.web.outputs.sha }}
         run: |
-          OLD_SHA="$(git -C old rev-parse HEAD)"
-          NODE_OPTIONS="$PRELOAD" node pipeline/bin/publish.mjs --product road-fc --dir tree --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" \
-            --inputs "{\"web\":\"$WEB_SHA\",\"point\":\"old line $OLD_SHA\",\"radar/img,road/v1\":\"R2\"}"
+          # exactly what the producer pushed (an aborted step leaves nothing half-written behind)
+          git -C tree fetch -q origin && git -C tree reset -q --hard origin/main && git -C tree clean -fdq
+          INPUTS=$(node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));j.web=process.argv[2];process.stdout.write(JSON.stringify(j))" "$RUNNER_TEMP/inputs.json" "$WEB_SHA")
+          NODE_OPTIONS="$PRELOAD" node pipeline/bin/publish.mjs --product road-fc --dir tree --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" --inputs "$INPUTS"
 
       - name: Run status
         if: always() && env.KEY_PREFIX == ''

@@ -1,0 +1,163 @@
+# road-vs — R2 line (pattern W, local remote). Same producers (main), same cron minutes as the old line's road-vs.yml.
+# Tree: road/vs/v1 from R2 (+ seeded static/site.json.gz), road/v1 and road/fc/v1 through bin/inputs.mjs (R2 where the
+# input product is live, else the old line). build-forcing.mjs and run-vs.mjs --publish push into a throw-away local
+# remote (bin/local-remote.mjs); the pushed tree goes to R2 with bin/publish.mjs.
+#
+# Switch: cron only with repo variable ROAD_VS_R2=1. Dispatch (default dry) and pushes to r2-dry/road-vs run a dry run
+# under _dry/ that is compared with the old line and then deleted.
+name: road-vs
+
+on:
+  schedule:
+    - cron: '25 1,4,7,10,13,16,19,22 * * *'
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: Dry run under _dry/ (compared, then deleted)
+        type: boolean
+        default: true
+  push:
+    branches: ['r2-dry/road-vs']
+
+concurrency:
+  group: r2-road-vs-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  forcing:
+    if: github.event_name != 'schedule' || vars.ROAD_VS_R2 == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+      LOG_KEY: ${{ secrets.LOG_KEY }}
+    steps:
+      - name: Meter log, helpers
+        run: |
+          echo "METER_LOG=$RUNNER_TEMP/meter.log" >> "$GITHUB_ENV"
+          echo "PRELOAD=--import=$GITHUB_WORKSPACE/pipeline/lib/fetch-meter.mjs --import=$GITHUB_WORKSPACE/pipeline/lib/data-base.mjs" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        id: web
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: main
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts/road
+            scripts/lib
+            src/road
+            src/sources
+            package.json
+
+      - name: Producer present?
+        run: test -f "$RUNNER_TEMP/app/scripts/road/vs/build-forcing.mjs" || { echo "scripts/road/vs/build-forcing.mjs missing"; exit 1; }
+
+      - name: Inputs from the old line (read-only, sparse; used where the input is not live on R2)
+        uses: actions/checkout@v4
+        with:
+          repository: jppetry/buscosun-data
+          ref: main
+          path: old
+          fetch-depth: 1
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: |
+            road/fc/v1
+          sparse-checkout-cone-mode: true
+
+      - name: Restore inputs
+        uses: actions/cache/restore@v4
+        with:
+          path: r2in
+          key: road-vs-in-${{ github.run_id }}
+          restore-keys: road-vs-in-
+
+      - name: Bootstrap from the old line (dry — always, under _dry/; live — only if R2 has no manifest yet)
+        run: |
+          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product road-vs --key-prefix _dry/ --work "$RUNNER_TEMP/boot"
+          else node pipeline/bin/bootstrap.mjs --product road-vs --if-missing --work "$RUNNER_TEMP/boot"; fi
+
+      - name: Tree as a clone of a local remote
+        run: |
+          node pipeline/bin/inputs.mjs --dir r2in --old old --prefixes road/v1/,road/fc/v1/ --out "$RUNNER_TEMP/inputs.json"
+          mkdir -p tree && cp -r r2in/. tree/
+          node pipeline/bin/materialize.mjs --product road-vs --dir tree --key-prefix "$KEY_PREFIX"
+          node pipeline/bin/materialize.mjs --product seed --dir tree --only road/vs/v1/static/
+          node pipeline/bin/local-remote.mjs tree
+
+      - name: Save inputs
+        if: '!cancelled()'
+        uses: actions/cache/save@v4
+        with:
+          path: r2in
+          key: road-vs-in-${{ github.run_id }}
+
+      - name: Forcing and publish (producer unchanged, into the local remote)
+        env:
+          ROAD_VS: ${{ vars.ROAD_VS }}
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label road-vs-forcing --log-out "$RUNNER_TEMP/producer-forcing.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs \
+            scripts/road/vs/build-forcing.mjs --data="$GITHUB_WORKSPACE/tree" --publish
+
+      - name: Virtual sensor and publish (producer unchanged, into the local remote)
+        env:
+          ROAD_VS: ${{ vars.ROAD_VS }}
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label road-vs-run --log-out "$RUNNER_TEMP/producer-vs.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs \
+            scripts/road/vs/run-vs.mjs --data="$GITHUB_WORKSPACE/tree" --publish
+
+      - name: Encrypted producer logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-road-vs-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer*.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Publish to R2
+        if: always()
+        env:
+          WEB_SHA: ${{ steps.web.outputs.sha }}
+        run: |
+          # exactly what the producer pushed (an aborted step leaves nothing half-written behind)
+          git -C tree fetch -q origin && git -C tree reset -q --hard origin/main && git -C tree clean -fdq
+          INPUTS=$(node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));j.web=process.argv[2];process.stdout.write(JSON.stringify(j))" "$RUNNER_TEMP/inputs.json" "$WEB_SHA")
+          NODE_OPTIONS="$PRELOAD" node pipeline/bin/publish.mjs --product road-vs --dir tree --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" --inputs "$INPUTS"
+
+      - name: Run status
+        if: always() && env.KEY_PREFIX == ''
+        env:
+          JOB_OUTCOME: ${{ job.status }}
+        run: node pipeline/bin/cron-status.mjs road-vs
+
+      - name: Dry run — compare with the old line, then delete _dry/
+        if: always() && env.KEY_PREFIX == '_dry/'
+        run: |
+          rc=0
+          node pipeline/bin/compare.mjs --products road-vs --key-prefix _dry/ || rc=$?
+          node pipeline/bin/drop.mjs --product road-vs --key-prefix _dry/
+          exit $rc
