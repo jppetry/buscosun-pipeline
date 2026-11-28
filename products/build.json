@@ -1,0 +1,13 @@
+{
+  "name": "build",
+  "note": "Pattern W with a local remote: repack-icon-d2.mjs and publish-repack.mjs --push run unchanged; REPACK_REPO points to a throw-away local bare repo holding the R2 state, REPACK_NO_PURGE/REPACK_NO_WARM switch off the jsDelivr steps (no R2 meaning). The pushed tree goes to R2. index.json `commit` names a commit of that local repo (deviations.md).",
+  "oldWorkflow": "build.yml",
+  "cron": "20 0,3,6,9,12,15,18,21 * * * | 30 2,5,8,11,14,17,20,23 * * *",
+  "prefixes": ["runs/", "index.json", "hsurf-v1.png", "README.md"],
+  "exclude": ["**/*.tmp"],
+  "pointers": ["runs/*/index.json", "index.json"],
+  "immutable": ["runs/20*/*.png", "runs/20*/repack.json"],
+  "compareIgnore": ["commit", "publishedAt"],
+  "slackSec": 0,
+  "inputs": {}
+}
