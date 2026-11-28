@@ -39,9 +39,11 @@ jobs:
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       R2_BUCKET: ${{ vars.R2_BUCKET }}
       R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
-      METER_LOG: ${{ runner.temp }}/meter.log
       GEOSPHERE_MAX_PER_H: '12'
     steps:
+      - name: Meter log
+        run: echo "METER_LOG=$RUNNER_TEMP/meter.log" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
         with:
           path: pipeline
