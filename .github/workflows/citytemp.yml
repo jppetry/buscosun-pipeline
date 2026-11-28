@@ -1,0 +1,127 @@
+# citytemp — R2 line (pattern W, design §5). Same producer, same cron minutes as the old line's
+# citytemp.yml; only the publish step differs: the producer runs WITHOUT --publish, writes
+# citytemp/v1/latest.json into the tree, and bin/publish.mjs uploads changed files to R2
+# (data → pointer → manifest → deletes of the previous run).
+#
+# Inputs (E-R2-4): point, radar/img, ruc, obs come from the old line (buscosun-data main, read-only
+# sparse checkout) until those products are ported. citytemp/ itself comes from R2 (manifest).
+#
+# Switch: the cron only runs with repo variable CITYTEMP_R2=1. Dispatch (default dry) and pushes to
+# branch r2-dry/citytemp run a dry run under _dry/ that is compared and then deleted.
+name: citytemp
+
+on:
+  schedule:
+    - cron: '27,57 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: Dry run under _dry/ (compared, then deleted)
+        type: boolean
+        default: true
+  push:
+    branches: ['r2-dry/citytemp']
+
+concurrency:
+  group: r2-citytemp-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  citytemp:
+    if: github.event_name != 'schedule' || vars.CITYTEMP_R2 == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        id: web
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: ${{ vars.WEB_REF }}
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts
+            src
+            public/climaGrid.json
+            package.json
+
+      - name: Producer present?
+        id: app
+        run: |
+          cd "$RUNNER_TEMP/app"
+          for f in scripts/citytemp/city-temps.mjs src/sources/cityTemps.ts; do
+            if [ ! -f "$f" ]; then echo "producer missing ($f) — end without error"; echo "ready=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          done
+          echo "ready=1" >> "$GITHUB_OUTPUT"
+
+      - name: Inputs from the old line (read-only, sparse)
+        if: steps.app.outputs.ready == '1'
+        uses: actions/checkout@v4
+        with:
+          repository: jppetry/buscosun-data
+          ref: main
+          path: data
+          fetch-depth: 1
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: |
+            point
+            radar/img
+            ruc
+            obs
+          sparse-checkout-cone-mode: true
+
+      - name: Dry run — bootstrap _dry/ from the old line
+        if: steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
+        run: node pipeline/bin/bootstrap.mjs --product citytemp --key-prefix _dry/ --work "$RUNNER_TEMP/boot"
+
+      - name: Own tree from R2
+        if: steps.app.outputs.ready == '1'
+        run: node pipeline/bin/materialize.mjs --product citytemp --dir data --key-prefix "$KEY_PREFIX"
+
+      - name: Parser packages (bz2, jsfive)
+        if: steps.app.outputs.ready == '1'
+        run: npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund bz2@1 jsfive@0.4
+
+      - name: Compute (producer unchanged, without --publish)
+        if: steps.app.outputs.ready == '1'
+        run: |
+          cd "$RUNNER_TEMP/app"
+          node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs \
+            scripts/citytemp/city-temps.mjs --data="$GITHUB_WORKSPACE/data" --out="$GITHUB_WORKSPACE/data/citytemp/v1/latest.json"
+
+      - name: Publish to R2
+        if: steps.app.outputs.ready == '1'
+        env:
+          WEB_SHA: ${{ steps.web.outputs.sha }}
+        run: |
+          OLD_SHA="$(git -C data rev-parse HEAD)"
+          INPUTS="{\"oldLine\":\"$OLD_SHA\",\"web\":\"$WEB_SHA\",\"from\":[\"point\",\"radar/img\",\"ruc\",\"obs\"]}"
+          node pipeline/bin/publish.mjs --product citytemp --dir data --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" --inputs "$INPUTS"
+
+      - name: Dry run — compare with the old line, then delete _dry/
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
+        run: |
+          rc=0
+          node pipeline/bin/compare.mjs --products citytemp --key-prefix _dry/ || rc=$?
+          node pipeline/bin/drop.mjs --product citytemp --key-prefix _dry/
+          exit $rc

@@ -1,0 +1,40 @@
+# compare — R2 line ↔ old line (design §8, §12). Daily sample, or dispatch for a full check.
+# Writes _status/compare.json; red if anything is missing or differs beyond the whitelist.
+name: compare
+
+on:
+  schedule:
+    - cron: '35 5 * * *'
+  workflow_dispatch:
+    inputs:
+      products:
+        description: Comma-separated products (seed = seed stage 1)
+        default: seed,citytemp
+      sample:
+        description: Seed keys to sample (0 = all)
+        default: '0'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - env:
+          PRODUCTS: ${{ inputs.products || 'seed,citytemp' }}
+          SAMPLE: ${{ inputs.sample || '200' }}
+        run: node bin/compare.mjs --products "$PRODUCTS" --sample "$SAMPLE"

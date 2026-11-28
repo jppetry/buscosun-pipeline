@@ -1,0 +1,19 @@
+{
+  "name": "citytemp",
+  "note": "Pattern W. Producer scripts/citytemp/city-temps.mjs runs unchanged without --publish; its tree is published here.",
+  "oldWorkflow": "citytemp.yml",
+  "cron": "27,57 * * * *",
+  "prefixes": ["citytemp/v1/"],
+  "pointers": ["citytemp/v1/latest.json"],
+  "immutable": [],
+  "inputs": {
+    "point": "old line (buscosun-data main, sparse checkout) until point is ported",
+    "radar/img": "old line until radar is ported",
+    "ruc": "old line until ruc is ported",
+    "obs": "old line until obs is ported"
+  },
+  "compare": {
+    "citytemp/v1/latest.json": "citytemp",
+    "citytemp/v1/static/geo.json": "sha"
+  }
+}

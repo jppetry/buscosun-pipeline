@@ -1,0 +1,37 @@
+{
+  "name": "seed",
+  "note": "Seed stage 1 (design §8): files no cron rebuilds (inventory §3) plus the whole branch glacier. One-off import from buscosun-data at a fixed SHA.",
+  "source": {
+    "repo": "https://github.com/jppetry/buscosun-data.git",
+    "main": "32dd53fa0176a0ffb512a0f0d7acd88fee1f1d5c",
+    "glacier": "826d8b34622b3fd6f2297b0b5eb4f3f0631a37cd"
+  },
+  "prefixes": [
+    "point/fusion.client.json",
+    "point/stack.client.json",
+    "point/static/clima/v1/",
+    "point/static/clima-grid/v1/",
+    "point/static/urban/v1/",
+    "point/static/hmodel/v1/",
+    "point/static/z0mod/v1/",
+    "obs/README.md",
+    "sea/v1/static/",
+    "road/fc/v1/static/points.json",
+    "road/fc/v1/static/geo.json",
+    "road/fc/v1/static/surface.json",
+    "road/v1/static/corridors.json",
+    "road/v1/static/segments.json",
+    "road/vs/v1/static/site.json.gz",
+    "glacier/v1/snow/static/cells/",
+    "glacier/v1/snow/static/clim/",
+    "glacier/v1/static/"
+  ],
+  "exclude": ["sea/v1/static/gauges.json"],
+  "branches": { "main": "all prefixes except glacier/v1/static/", "glacier": ["glacier/v1/static/"] },
+  "pointers": [],
+  "immutable": [
+    "glacier/v1/static/*/**",
+    "glacier/v1/snow/static/cells/*",
+    "glacier/v1/snow/static/clim/*/**"
+  ]
+}

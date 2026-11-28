@@ -1,0 +1,13 @@
+{
+  "name": "buscosun-pipeline",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "r2:check": "node --env-file=.env bin/r2-check.mjs",
+    "seed": "node --env-file=.env bin/seed.mjs",
+    "bootstrap": "node --env-file=.env bin/bootstrap.mjs",
+    "compare": "node --env-file=.env bin/compare.mjs",
+    "test": "node --test \"test/**/*.test.mjs\""
+  }
+}

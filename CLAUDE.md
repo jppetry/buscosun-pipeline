@@ -26,9 +26,10 @@ Project constitution: `C:\dev\buscosun-web\CLAUDE.md` (language rules, naming ru
    `${{ secrets.* }}`/env, masked.
 5. **Reuse, never fork.** Producers and decoders come from buscosun-web as they are; no
    algorithm logic is copied or re-implemented here. Only the publish step differs.
-6. **Respect source caps.** Running both lines doubles calls to every source; crons are
-   offset against the old line, and per-source caps of the producers stay in force.
-7. **Cost gate:** ≤ 800 k Class A operations/month and ≤ 8 GB stored on R2. Above that:
+6. **Respect source caps.** Running both lines doubles calls to every source; crons run on
+   the **same minutes** as the old line (Jan, Gate A — the +7 min offset of design §9 is
+   dropped), and per-source caps of the producers stay in force.
+7. **Cost gate:** ≤ 3 M Class A operations/month and ≤ 8 GB stored on R2 (Jan, Gate A). Above that:
    STOP and ask Jan. No bucket listing (`ListObjects`) in routine runs; deletes come from
    the previous pointer/manifest only.
 8. **Cache-Control / Content-Type:**
@@ -45,6 +46,19 @@ Project constitution: `C:\dev\buscosun-web\CLAUDE.md` (language rules, naming ru
     `feat/r2-publish` of buscosun-web. Nothing else. Cloudflare dashboard settings (cache
     rules, custom domain, CORS, lifecycle) are not changed by agents: tell Jan the exact
     values.
+
+12. **Security:** never open, print, grep or log `.env` or any secret. Scripts read
+    `process.env` only (locally via `node --env-file=.env`).
+13. **Fix policy:**
+    a. Transport/efficiency fixes with identical output: do them.
+    b. Fixes that change output: allowed, each logged in `docs/deviations.md` (what, why,
+       old vs new, effect on the app) and whitelisted in `compare`. STOP and ask Jan if it
+       could change what the app shows.
+    c. Drift template ↔ deployed: match what the old line produces today, unless the
+       template fixes a bug → (b).
+    d. Producer changes only on buscosun-web branch `feat/r2-publish`, default = old
+       behaviour, proven with `verify:*`. Fixes that would also help the old line go to
+       `docs/deviations.md` under „auch für die alte Linie“.
 
 ## Conventions
 

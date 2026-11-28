@@ -1,0 +1,62 @@
+name: checkout-web
+description: >
+  The only way this repo reads buscosun-web (CLAUDE.md rule 3): sparse, depth 1, blobless, at ref
+  WEB_REF; with a read token if one is given, else anonymous. The token never reaches argv or logs.
+inputs:
+  paths:
+    description: Newline-separated sparse paths (no-cone patterns), e.g. scripts, src, package.json
+    required: true
+  path:
+    description: Destination directory
+    required: true
+  ref:
+    description: Branch, tag or SHA (vars.WEB_REF); empty = main
+    required: false
+    default: ''
+  token:
+    description: secrets.WEB_READ_TOKEN; empty = anonymous
+    required: false
+    default: ''
+outputs:
+  sha:
+    description: Commit that was checked out
+    value: ${{ steps.co.outputs.sha }}
+  ref:
+    description: Ref that was used
+    value: ${{ steps.co.outputs.ref }}
+runs:
+  using: composite
+  steps:
+    - id: co
+      shell: bash
+      env:
+        WEB_TOKEN: ${{ inputs.token }}
+        WEB_REF_IN: ${{ inputs.ref }}
+        WEB_PATHS: ${{ inputs.paths }}
+        DEST: ${{ inputs.path }}
+        GIT_TERMINAL_PROMPT: '0'
+      run: |
+        set -euo pipefail
+        REF="${WEB_REF_IN:-main}"
+        [ -n "$WEB_REF_IN" ] || echo "WEB_REF unset — using main"
+        if [ -n "$WEB_TOKEN" ]; then
+          AUTH="$(printf 'x-access-token:%s' "$WEB_TOKEN" | base64 -w0)"
+          echo "::add-mask::$WEB_TOKEN"
+          echo "::add-mask::$AUTH"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH"
+          echo "buscosun-web: with read token"
+        else
+          echo "buscosun-web: anonymous"
+        fi
+        mkdir -p "$DEST"
+        cd "$DEST"
+        git init -q
+        git remote add origin https://github.com/jppetry/buscosun-web.git
+        mapfile -t P < <(printf '%s\n' "$WEB_PATHS" | sed '/^[[:space:]]*$/d')
+        git sparse-checkout set --no-cone "${P[@]}"
+        git fetch -q --depth=1 --filter=blob:none origin "$REF"
+        git checkout -q --detach FETCH_HEAD
+        SHA="$(git rev-parse HEAD)"
+        echo "buscosun-web @ ${SHA:0:8} (ref $REF), ${#P[@]} sparse paths"
+        echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+        echo "ref=$REF" >> "$GITHUB_OUTPUT"

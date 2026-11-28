@@ -1,0 +1,39 @@
+# seed-import — dispatch only (design §8). Stage 1 = products/seed.json at its fixed SHAs; stage 2 =
+# bootstrap of one product from the old line's current main. Both write the product manifest.
+name: seed-import
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "'seed' (stage 1, verify included) or a product name to bootstrap"
+        default: seed
+
+concurrency:
+  group: r2-${{ inputs.stage }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+      STAGE: ${{ inputs.stage }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          if [ "$STAGE" = seed ]; then node bin/seed.mjs --work "$RUNNER_TEMP/seed"
+          else node bin/bootstrap.mjs --product "$STAGE" --work "$RUNNER_TEMP/boot"; fi
