@@ -1,0 +1,10 @@
+{
+  "note": "Prefixes whose R2 copy is kept current by this repo (cron/long-run live and compared equal). lib/data-base.mjs sends the producers' HTTP cross-reads of these paths to R2 instead of the old line (E-R2-4). Add a product only once its cron runs green on R2.",
+  "onR2": [
+    "radar/",
+    "road/v1/",
+    "obs/v1/",
+    "citytemp/v1/",
+    "glacier/v1/static/"
+  ]
+}
