@@ -88,7 +88,7 @@ jobs:
       - name: Producer dependency
         run: |
           test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
-          npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund bz2@1 > /dev/null
+          (cd "$RUNNER_TEMP/app" && npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
 
       - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
         uses: actions/checkout@v4
@@ -251,7 +251,7 @@ jobs:
       - name: Producer dependency
         run: |
           test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
-          npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund bz2@1 > /dev/null
+          (cd "$RUNNER_TEMP/app" && npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
 
       - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
         uses: actions/checkout@v4
@@ -433,7 +433,7 @@ jobs:
       - name: Producer dependency
         run: |
           test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
-          npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund bz2@1 > /dev/null
+          (cd "$RUNNER_TEMP/app" && npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
 
       - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
         uses: actions/checkout@v4
@@ -595,7 +595,7 @@ jobs:
       - name: Producer dependency
         run: |
           test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
-          npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund bz2@1 > /dev/null
+          (cd "$RUNNER_TEMP/app" && npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
 
       - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
         uses: actions/checkout@v4

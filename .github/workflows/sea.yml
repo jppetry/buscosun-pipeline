@@ -76,7 +76,7 @@ jobs:
           for f in scripts/sea/sea-derive.mjs scripts/sea/sea-text.mjs src/sea/seaContract.ts src/sea/seaText.ts; do
             if [ ! -f "$f" ]; then echo "producer missing ($f) — end without error"; echo "ready=0" >> "$GITHUB_OUTPUT"; exit 0; fi
           done
-          npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund bz2@1 jsfive@0.4 > /dev/null
+          (cd "$RUNNER_TEMP/app" && npm install --no-save --no-audit --no-fund bz2@1 jsfive@0.4) > /dev/null
           echo "ready=1" >> "$GITHUB_OUTPUT"
 
       - name: Bootstrap from the old line (dry — always, under _dry/; live — only if R2 has no manifest yet)

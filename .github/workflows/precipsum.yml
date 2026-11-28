@@ -73,7 +73,7 @@ jobs:
           for f in scripts/precipsum/precipsum-derive.mjs src/precipSums/pastSumFormat.ts public/countries/AT.geojson; do
             if [ ! -f "$f" ]; then echo "producer missing ($f) — end without error"; echo "ready=0" >> "$GITHUB_OUTPUT"; exit 0; fi
           done
-          npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund jsfive@0.4 > /dev/null
+          (cd "$RUNNER_TEMP/app" && npm install --no-save --no-audit --no-fund jsfive@0.4) > /dev/null
           echo "ready=1" >> "$GITHUB_OUTPUT"
 
       - name: Restore hour cache

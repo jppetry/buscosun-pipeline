@@ -68,7 +68,7 @@ jobs:
             package.json
 
       - name: Producer dependency
-        run: npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund bz2 > /dev/null
+        run: (cd "$RUNNER_TEMP/app" && npm install --no-save --no-audit --no-fund bz2) > /dev/null
 
       - name: Bootstrap from the old line (dry — always, under _dry/; live — only if R2 has no manifest yet)
         run: |
