@@ -32,8 +32,11 @@ for (const pre of a.prefixes.split(',').filter(Boolean)) {
       const seed = await manifest.load('seed');
       const inPre = (p) => p.startsWith(pre);
       const r = await materializeManifest(m, a.dir, { filter: inPre });
-      const s = seed ? await materializeManifest(seed, a.dir, { filter: inPre }) : { files: 0, errors: [] };
-      const keep = new Set([...Object.keys(m.files), ...Object.keys(seed?.files ?? {})].filter(inPre));
+      // seeded files below the prefix, except those the seed hands to their cron owner (ownedBy) — the owner's manifest has them
+      const owned = Object.keys(products.find((p) => p.name === 'seed')?.ownedBy ?? {});
+      const seedPick = (p) => inPre(p) && !owned.some((o) => p.startsWith(o));
+      const s = seed ? await materializeManifest(seed, a.dir, { filter: seedPick }) : { files: 0, errors: [] };
+      const keep = new Set([...Object.keys(m.files).filter(inPre), ...Object.keys(seed?.files ?? {}).filter(seedPick)]);
       let pruned = 0;
       for (const rel of Object.keys(manifest.walk(a.dir, [pre]))) if (!keep.has(rel)) { rmSync(join(a.dir, rel), { force: true }); pruned++; }
       failed += r.errors.length + s.errors.length;

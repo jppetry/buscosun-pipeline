@@ -1,0 +1,722 @@
+# point — R2 line (pattern W with a local remote). The old line's point.yml with its four jobs and crons:
+# t1 → t2 → t3 → stations-s (needs + always(), each job runs on its own cron or in the dispatch chain). Producers
+# unchanged (main, as the old line clones main); publish-point.mjs (POINT_PUSH=1) pushes into a throw-away local remote
+# that holds the R2 state (bin/local-remote.mjs); POINT_CDN_SYNC=0 (no jsDelivr warm-up) and lib/data-base.mjs blocks
+# the remaining jsDelivr purge. The pushed tree goes to R2 with bin/publish.mjs. The repack index (root index.json)
+# comes through bin/inputs.mjs: R2 once build is live, else the old line.
+#
+# Switch: crons only with repo variable POINT_R2=1. Dispatch (input dry, default true) and pushes to r2-dry/point run
+# under _dry/ (push: t1 only), compared with the old line and then deleted by the last job.
+name: point
+
+on:
+  schedule:
+    - cron: '40 1,4,7,10,13,16,19,22 * * *'
+    - cron: '30 4,10,16,22 * * *'
+    - cron: '55 9,21 * * *'
+    - cron: '50 0,1,2,3,5,6,7,8,9,11,12,13,14,15,17,18,19,20,21,23 * * *'
+  workflow_dispatch:
+    inputs:
+      tiers:
+        description: 'tiers: all | t1 | t2 | t3 | stations-s (all = t1 → t2 → t3 → stations-s)'
+        required: false
+        default: 'all'
+      run:
+        description: 'fixed run YYYYMMDDHH as the upper bound of the run search (empty = discovery)'
+        required: false
+      steps:
+        description: 'step range, e.g. 0-48 (empty = full tier)'
+        required: false
+      dry:
+        description: Dry run under _dry/ (compared, then deleted)
+        type: boolean
+        default: true
+  push:
+    branches: ['r2-dry/point']
+
+concurrency:
+  group: r2-point-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  t1:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '40 1,4,7,10,13,16,19,22 * * *' && vars.POINT_R2 == '1') || (github.event_name == 'workflow_dispatch' && (github.event.inputs.tiers == 'all' || github.event.inputs.tiers == 't1')) || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+      LOG_KEY: ${{ secrets.LOG_KEY }}
+    steps:
+      - name: Job start, meter log, helpers
+        run: |
+          echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
+          echo "METER_LOG=$RUNNER_TEMP/meter.log" >> "$GITHUB_ENV"
+          echo "PRELOAD=--import=$GITHUB_WORKSPACE/pipeline/lib/fetch-meter.mjs --import=$GITHUB_WORKSPACE/pipeline/lib/data-base.mjs" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        id: web
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: main
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts
+            src
+            package.json
+            QUELLENMATRIX.md
+            public/climaGrid.json
+
+      - name: Producer dependency
+        run: |
+          test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
+          npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund bz2@1 > /dev/null
+
+      - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
+        uses: actions/checkout@v4
+        with:
+          repository: jppetry/buscosun-data
+          ref: main
+          path: old
+          fetch-depth: 1
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: |
+            /index.json
+          sparse-checkout-cone-mode: false
+
+      - name: Bootstrap from the old line (dry — under _dry/, once per workflow run; live — only if R2 has no manifest yet)
+        run: |
+          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product point --key-prefix _dry/ --if-missing --work "$RUNNER_TEMP/boot"
+          else node pipeline/bin/bootstrap.mjs --product point --if-missing --work "$RUNNER_TEMP/boot"; fi
+
+      - name: Restore point tree
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            tree
+            !tree/.git
+          key: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-${{ github.run_id }}-t1
+          restore-keys: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-
+
+      - name: Tree (R2 + seeded manual files + inputs) as a clone of a local remote
+        run: |
+          rm -rf tree/.git tree.remote.git
+          node pipeline/bin/materialize.mjs --product point --dir tree --key-prefix "$KEY_PREFIX" --only point/ --prune
+          node pipeline/bin/materialize.mjs --product seed --dir tree --only point/ --skip-owned
+          node pipeline/bin/inputs.mjs --dir tree --old old --prefixes index.json --out "$RUNNER_TEMP/inputs.json"
+          node pipeline/bin/local-remote.mjs tree
+
+      - name: Gate — shape of the point data
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label verify-point-data --log-out "$RUNNER_TEMP/producer-verify-point-data.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/verify-point-data.mjs
+
+      - name: Build point cube — t1 (producer unchanged)
+        env:
+          POINT_OUT: ${{ github.workspace }}/tree/point
+          POINT_CACHE: ${{ runner.temp }}/point-cache
+          REPACK_BZIP2: '1'
+          POINT_CACHE_CLEAR: 'tier'
+          POINT_Z0MOD: '1'
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label cube-t1 --log-out "$RUNNER_TEMP/producer-cube-t1.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/point/build-point-cube.mjs --tiers=t1 ${{ github.event.inputs.run && format('--run={0}', github.event.inputs.run) || '' }} ${{ github.event.inputs.steps && format('--steps={0}', github.event.inputs.steps) || '' }}
+
+      - name: Build map fields — t1
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          POINT_OUT: ${{ github.workspace }}/tree/point
+          POINT_FIELDS: '1'
+          FIELD_JOB_T0: ${{ env.JOB_T0 }}
+          FIELD_END_MIN: '18'
+        run: |
+          cd "$RUNNER_TEMP/app"
+          test -f scripts/point/build-point-fields.mjs || { echo "producer without map fields — skipped"; exit 0; }
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label fields-t1 --log-out "$RUNNER_TEMP/producer-fields-t1.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/point/build-point-fields.mjs --tier=t1
+
+      - name: Publish into the local remote (producer unchanged; POINT_CDN_SYNC=0, the index purge is blocked)
+        id: pub
+        if: success()
+        env:
+          POINT_PUSH: '1'
+          POINT_CDN_SYNC: '0'
+          POINT_CDN_BUDGET_S: '240'
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label publish-t1 --log-out "$RUNNER_TEMP/producer-publish-t1.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/point/publish-point.mjs --repo="$GITHUB_WORKSPACE/tree"
+          echo "done=1" >> "$GITHUB_OUTPUT"
+
+      - name: Encrypted producer logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-point-t1-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer-*.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Publish to R2
+        if: steps.pub.outputs.done == '1'
+        env:
+          WEB_SHA: ${{ steps.web.outputs.sha }}
+        run: |
+          # exactly what publish-point pushed
+          git -C tree fetch -q origin && git -C tree reset -q --hard origin/main && git -C tree clean -fdq
+          INPUTS=$(node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));j.web=process.argv[2];j.tier=process.argv[3];process.stdout.write(JSON.stringify(j))" "$RUNNER_TEMP/inputs.json" "$WEB_SHA" "t1")
+          NODE_OPTIONS="$PRELOAD" node pipeline/bin/publish.mjs --product point --dir tree --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID-t1" --inputs "$INPUTS"
+
+      - name: Save point tree (only after a publish)
+        if: '!cancelled() && steps.pub.outputs.done == ''1'''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            tree
+            !tree/.git
+          key: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-${{ github.run_id }}-t1
+
+      - name: Run status
+        if: always() && env.KEY_PREFIX == ''
+        env:
+          JOB_OUTCOME: ${{ job.status }}
+        run: node pipeline/bin/cron-status.mjs point-t1
+
+  t2:
+    needs: [t1]
+    if: >-
+      always() && ((github.event_name == 'schedule' && github.event.schedule == '30 4,10,16,22 * * *' && vars.POINT_R2 == '1') || (github.event_name == 'workflow_dispatch' && (github.event.inputs.tiers == 'all' || github.event.inputs.tiers == 't2')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+      LOG_KEY: ${{ secrets.LOG_KEY }}
+    steps:
+      - name: Job start, meter log, helpers
+        run: |
+          echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
+          echo "METER_LOG=$RUNNER_TEMP/meter.log" >> "$GITHUB_ENV"
+          echo "PRELOAD=--import=$GITHUB_WORKSPACE/pipeline/lib/fetch-meter.mjs --import=$GITHUB_WORKSPACE/pipeline/lib/data-base.mjs" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        id: web
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: main
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts
+            src
+            package.json
+            QUELLENMATRIX.md
+            public/climaGrid.json
+
+      - name: Producer dependency
+        run: |
+          test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
+          npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund bz2@1 > /dev/null
+
+      - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
+        uses: actions/checkout@v4
+        with:
+          repository: jppetry/buscosun-data
+          ref: main
+          path: old
+          fetch-depth: 1
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: |
+            /index.json
+          sparse-checkout-cone-mode: false
+
+      - name: Bootstrap from the old line (dry — under _dry/, once per workflow run; live — only if R2 has no manifest yet)
+        run: |
+          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product point --key-prefix _dry/ --if-missing --work "$RUNNER_TEMP/boot"
+          else node pipeline/bin/bootstrap.mjs --product point --if-missing --work "$RUNNER_TEMP/boot"; fi
+
+      - name: Restore point tree
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            tree
+            !tree/.git
+          key: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-${{ github.run_id }}-t2
+          restore-keys: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-
+
+      - name: Tree (R2 + seeded manual files + inputs) as a clone of a local remote
+        run: |
+          rm -rf tree/.git tree.remote.git
+          node pipeline/bin/materialize.mjs --product point --dir tree --key-prefix "$KEY_PREFIX" --only point/ --prune
+          node pipeline/bin/materialize.mjs --product seed --dir tree --only point/ --skip-owned
+          node pipeline/bin/inputs.mjs --dir tree --old old --prefixes index.json --out "$RUNNER_TEMP/inputs.json"
+          node pipeline/bin/local-remote.mjs tree
+
+      - name: Gate — shape of the point data
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label verify-point-data --log-out "$RUNNER_TEMP/producer-verify-point-data.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/verify-point-data.mjs
+
+      - name: Build point cube — t2 (producer unchanged)
+        env:
+          POINT_OUT: ${{ github.workspace }}/tree/point
+          POINT_CACHE: ${{ runner.temp }}/point-cache
+          REPACK_BZIP2: '1'
+          POINT_CACHE_CLEAR: 'tier'
+          POINT_Z0MOD: '1'
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label cube-t2 --log-out "$RUNNER_TEMP/producer-cube-t2.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/point/build-point-cube.mjs --tiers=t2 ${{ github.event.inputs.run && format('--run={0}', github.event.inputs.run) || '' }} ${{ github.event.inputs.steps && format('--steps={0}', github.event.inputs.steps) || '' }}
+
+      - name: Build station product (MOSMIX-L)
+        continue-on-error: true
+        env:
+          POINT_OUT: ${{ github.workspace }}/tree/point
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label stations-l --log-out "$RUNNER_TEMP/producer-stations-l.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/point/build-stations.mjs
+
+      - name: Build station product (MOSMIX-S)
+        continue-on-error: true
+        env:
+          POINT_OUT: ${{ github.workspace }}/tree/point
+        run: |
+          cd "$RUNNER_TEMP/app"
+          if ! grep -qF "POINT_STATIONS_SOURCE" scripts/point/build-stations.mjs; then echo "producer without MOSMIX-S — skipped"; exit 0; fi
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label stations-s --log-out "$RUNNER_TEMP/producer-stations-s.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/point/build-stations.mjs --source=mosmix_s
+
+      - name: Build map fields — t2
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          POINT_OUT: ${{ github.workspace }}/tree/point
+          POINT_FIELDS: '1'
+          FIELD_JOB_T0: ${{ env.JOB_T0 }}
+          FIELD_END_MIN: '10'
+        run: |
+          cd "$RUNNER_TEMP/app"
+          test -f scripts/point/build-point-fields.mjs || { echo "producer without map fields — skipped"; exit 0; }
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label fields-t2 --log-out "$RUNNER_TEMP/producer-fields-t2.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/point/build-point-fields.mjs --tier=t2
+
+      - name: Publish into the local remote (producer unchanged; POINT_CDN_SYNC=0, the index purge is blocked)
+        id: pub
+        if: success()
+        env:
+          POINT_PUSH: '1'
+          POINT_CDN_SYNC: '0'
+          POINT_CDN_BUDGET_S: '180'
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label publish-t2 --log-out "$RUNNER_TEMP/producer-publish-t2.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/point/publish-point.mjs --repo="$GITHUB_WORKSPACE/tree"
+          echo "done=1" >> "$GITHUB_OUTPUT"
+
+      - name: Encrypted producer logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-point-t2-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer-*.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Publish to R2
+        if: steps.pub.outputs.done == '1'
+        env:
+          WEB_SHA: ${{ steps.web.outputs.sha }}
+        run: |
+          # exactly what publish-point pushed
+          git -C tree fetch -q origin && git -C tree reset -q --hard origin/main && git -C tree clean -fdq
+          INPUTS=$(node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));j.web=process.argv[2];j.tier=process.argv[3];process.stdout.write(JSON.stringify(j))" "$RUNNER_TEMP/inputs.json" "$WEB_SHA" "t2")
+          NODE_OPTIONS="$PRELOAD" node pipeline/bin/publish.mjs --product point --dir tree --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID-t2" --inputs "$INPUTS"
+
+      - name: Save point tree (only after a publish)
+        if: '!cancelled() && steps.pub.outputs.done == ''1'''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            tree
+            !tree/.git
+          key: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-${{ github.run_id }}-t2
+
+      - name: Run status
+        if: always() && env.KEY_PREFIX == ''
+        env:
+          JOB_OUTCOME: ${{ job.status }}
+        run: node pipeline/bin/cron-status.mjs point-t2
+
+  t3:
+    needs: [t2]
+    if: >-
+      always() && ((github.event_name == 'schedule' && github.event.schedule == '55 9,21 * * *' && vars.POINT_R2 == '1') || (github.event_name == 'workflow_dispatch' && (github.event.inputs.tiers == 'all' || github.event.inputs.tiers == 't3')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+      LOG_KEY: ${{ secrets.LOG_KEY }}
+    steps:
+      - name: Job start, meter log, helpers
+        run: |
+          echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
+          echo "METER_LOG=$RUNNER_TEMP/meter.log" >> "$GITHUB_ENV"
+          echo "PRELOAD=--import=$GITHUB_WORKSPACE/pipeline/lib/fetch-meter.mjs --import=$GITHUB_WORKSPACE/pipeline/lib/data-base.mjs" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        id: web
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: main
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts
+            src
+            package.json
+            QUELLENMATRIX.md
+            public/climaGrid.json
+
+      - name: Producer dependency
+        run: |
+          test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
+          npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund bz2@1 > /dev/null
+
+      - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
+        uses: actions/checkout@v4
+        with:
+          repository: jppetry/buscosun-data
+          ref: main
+          path: old
+          fetch-depth: 1
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: |
+            /index.json
+          sparse-checkout-cone-mode: false
+
+      - name: Bootstrap from the old line (dry — under _dry/, once per workflow run; live — only if R2 has no manifest yet)
+        run: |
+          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product point --key-prefix _dry/ --if-missing --work "$RUNNER_TEMP/boot"
+          else node pipeline/bin/bootstrap.mjs --product point --if-missing --work "$RUNNER_TEMP/boot"; fi
+
+      - name: Restore point tree
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            tree
+            !tree/.git
+          key: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-${{ github.run_id }}-t3
+          restore-keys: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-
+
+      - name: Tree (R2 + seeded manual files + inputs) as a clone of a local remote
+        run: |
+          rm -rf tree/.git tree.remote.git
+          node pipeline/bin/materialize.mjs --product point --dir tree --key-prefix "$KEY_PREFIX" --only point/ --prune
+          node pipeline/bin/materialize.mjs --product seed --dir tree --only point/ --skip-owned
+          node pipeline/bin/inputs.mjs --dir tree --old old --prefixes index.json --out "$RUNNER_TEMP/inputs.json"
+          node pipeline/bin/local-remote.mjs tree
+
+      - name: Gate — shape of the point data
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label verify-point-data --log-out "$RUNNER_TEMP/producer-verify-point-data.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/verify-point-data.mjs
+
+      - name: Build point cube — t3 (producer unchanged)
+        env:
+          POINT_OUT: ${{ github.workspace }}/tree/point
+          POINT_CACHE: ${{ runner.temp }}/point-cache
+          REPACK_BZIP2: '1'
+          POINT_CACHE_CLEAR: 'tier'
+          POINT_Z0MOD: '1'
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label cube-t3 --log-out "$RUNNER_TEMP/producer-cube-t3.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/point/build-point-cube.mjs --tiers=t3 ${{ github.event.inputs.run && format('--run={0}', github.event.inputs.run) || '' }} ${{ github.event.inputs.steps && format('--steps={0}', github.event.inputs.steps) || '' }}
+
+      - name: Build map fields — t3
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          POINT_OUT: ${{ github.workspace }}/tree/point
+          POINT_FIELDS: '1'
+          FIELD_JOB_T0: ${{ env.JOB_T0 }}
+          FIELD_END_MIN: '10'
+        run: |
+          cd "$RUNNER_TEMP/app"
+          test -f scripts/point/build-point-fields.mjs || { echo "producer without map fields — skipped"; exit 0; }
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label fields-t3 --log-out "$RUNNER_TEMP/producer-fields-t3.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/point/build-point-fields.mjs --tier=t3
+
+      - name: Publish into the local remote (producer unchanged; POINT_CDN_SYNC=0, the index purge is blocked)
+        id: pub
+        if: success()
+        env:
+          POINT_PUSH: '1'
+          POINT_CDN_SYNC: '0'
+          POINT_CDN_BUDGET_S: '180'
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label publish-t3 --log-out "$RUNNER_TEMP/producer-publish-t3.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/point/publish-point.mjs --repo="$GITHUB_WORKSPACE/tree"
+          echo "done=1" >> "$GITHUB_OUTPUT"
+
+      - name: Encrypted producer logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-point-t3-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer-*.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Publish to R2
+        if: steps.pub.outputs.done == '1'
+        env:
+          WEB_SHA: ${{ steps.web.outputs.sha }}
+        run: |
+          # exactly what publish-point pushed
+          git -C tree fetch -q origin && git -C tree reset -q --hard origin/main && git -C tree clean -fdq
+          INPUTS=$(node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));j.web=process.argv[2];j.tier=process.argv[3];process.stdout.write(JSON.stringify(j))" "$RUNNER_TEMP/inputs.json" "$WEB_SHA" "t3")
+          NODE_OPTIONS="$PRELOAD" node pipeline/bin/publish.mjs --product point --dir tree --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID-t3" --inputs "$INPUTS"
+
+      - name: Save point tree (only after a publish)
+        if: '!cancelled() && steps.pub.outputs.done == ''1'''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            tree
+            !tree/.git
+          key: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-${{ github.run_id }}-t3
+
+      - name: Run status
+        if: always() && env.KEY_PREFIX == ''
+        env:
+          JOB_OUTCOME: ${{ job.status }}
+        run: node pipeline/bin/cron-status.mjs point-t3
+
+  stations-s:
+    needs: [t3]
+    if: >-
+      always() && ((github.event_name == 'schedule' && github.event.schedule == '50 0,1,2,3,5,6,7,8,9,11,12,13,14,15,17,18,19,20,21,23 * * *' && vars.POINT_R2 == '1') || (github.event_name == 'workflow_dispatch' && (github.event.inputs.tiers == 'all' || github.event.inputs.tiers == 'stations-s')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+      LOG_KEY: ${{ secrets.LOG_KEY }}
+    steps:
+      - name: Job start, meter log, helpers
+        run: |
+          echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
+          echo "METER_LOG=$RUNNER_TEMP/meter.log" >> "$GITHUB_ENV"
+          echo "PRELOAD=--import=$GITHUB_WORKSPACE/pipeline/lib/fetch-meter.mjs --import=$GITHUB_WORKSPACE/pipeline/lib/data-base.mjs" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        id: web
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: main
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts
+            src
+            package.json
+            QUELLENMATRIX.md
+
+      - name: Producer dependency
+        run: |
+          test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
+          npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund bz2@1 > /dev/null
+
+      - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
+        uses: actions/checkout@v4
+        with:
+          repository: jppetry/buscosun-data
+          ref: main
+          path: old
+          fetch-depth: 1
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: |
+            /index.json
+          sparse-checkout-cone-mode: false
+
+      - name: Bootstrap from the old line (dry — under _dry/, once per workflow run; live — only if R2 has no manifest yet)
+        run: |
+          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product point --key-prefix _dry/ --if-missing --work "$RUNNER_TEMP/boot"
+          else node pipeline/bin/bootstrap.mjs --product point --if-missing --work "$RUNNER_TEMP/boot"; fi
+
+      - name: Restore point tree
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            tree
+            !tree/.git
+          key: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-${{ github.run_id }}-stations-s
+          restore-keys: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-
+
+      - name: Tree (R2 + seeded manual files + inputs) as a clone of a local remote
+        run: |
+          rm -rf tree/.git tree.remote.git
+          node pipeline/bin/materialize.mjs --product point --dir tree --key-prefix "$KEY_PREFIX" --only point/ --prune
+          node pipeline/bin/materialize.mjs --product seed --dir tree --only point/ --skip-owned
+          node pipeline/bin/inputs.mjs --dir tree --old old --prefixes index.json --out "$RUNNER_TEMP/inputs.json"
+          node pipeline/bin/local-remote.mjs tree
+
+      - name: Gate — shape of the point data
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label verify-point-data --log-out "$RUNNER_TEMP/producer-verify-point-data.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/verify-point-data.mjs
+
+      - name: Build station product (MOSMIX-S)
+        id: build
+        env:
+          POINT_OUT: ${{ github.workspace }}/tree/point
+        run: |
+          cd "$RUNNER_TEMP/app"
+          if ! grep -qF "POINT_STATIONS_SOURCE" scripts/point/build-stations.mjs; then echo "producer without MOSMIX-S — skipped"; echo "built=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label stations-s --log-out "$RUNNER_TEMP/producer-stations-s.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/point/build-stations.mjs --source=mosmix_s
+          echo "built=1" >> "$GITHUB_OUTPUT"
+
+      - name: Publish into the local remote (producer unchanged; POINT_CDN_SYNC=0, the index purge is blocked)
+        id: pub
+        if: steps.build.outputs.built == '1'
+        env:
+          POINT_PUSH: '1'
+          POINT_CDN_SYNC: '0'
+          POINT_CDN_BUDGET_S: '60'
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label publish-stations-s --log-out "$RUNNER_TEMP/producer-publish-stations-s.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/point/publish-point.mjs --repo="$GITHUB_WORKSPACE/tree"
+          echo "done=1" >> "$GITHUB_OUTPUT"
+
+      - name: Encrypted producer logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-point-stations-s-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer-*.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Publish to R2
+        if: steps.pub.outputs.done == '1'
+        env:
+          WEB_SHA: ${{ steps.web.outputs.sha }}
+        run: |
+          # exactly what publish-point pushed
+          git -C tree fetch -q origin && git -C tree reset -q --hard origin/main && git -C tree clean -fdq
+          INPUTS=$(node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));j.web=process.argv[2];j.tier=process.argv[3];process.stdout.write(JSON.stringify(j))" "$RUNNER_TEMP/inputs.json" "$WEB_SHA" "stations-s")
+          NODE_OPTIONS="$PRELOAD" node pipeline/bin/publish.mjs --product point --dir tree --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID-stations-s" --inputs "$INPUTS"
+
+      - name: Save point tree (only after a publish)
+        if: '!cancelled() && steps.pub.outputs.done == ''1'''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            tree
+            !tree/.git
+          key: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-${{ github.run_id }}-stations-s
+
+      - name: Run status
+        if: always() && env.KEY_PREFIX == ''
+        env:
+          JOB_OUTCOME: ${{ job.status }}
+        run: node pipeline/bin/cron-status.mjs point-stations-s
+
+  dry-compare:
+    needs: [t1, t2, t3, stations-s]
+    if: always() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare with the old line, then delete _dry/
+        run: |
+          rc=0
+          node bin/compare.mjs --products point --key-prefix _dry/ || rc=$?
+          node bin/drop.mjs --product point --key-prefix _dry/
+          exit $rc
