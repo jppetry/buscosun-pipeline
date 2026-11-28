@@ -12,6 +12,8 @@
   "pointers": [],
   "slackSec": 0,
   "compareIgnore": [
-    "fetchedAt"
-  ]
+    "fetchedAt",
+    "via"
+  ],
+  "compareNote": "fetchedAt and via (\"obs/v1 latest <builtAt>\") carry the moment of the read; the lines read seconds apart"
 }
