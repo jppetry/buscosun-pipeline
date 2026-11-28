@@ -247,7 +247,6 @@ jobs:
 
       - name: Dry run — compare with the old line, then delete _dry/
         if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
-        env:
         run: |
           rc=0
           node pipeline/bin/compare.mjs --products sea --key-prefix _dry/ || rc=$?
