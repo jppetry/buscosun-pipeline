@@ -31,7 +31,7 @@ jobs:
   stations:
     if: github.event_name != 'schedule' || vars.GLACIER_R2 == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ github.event_name == 'schedule' && 15 || 45 }}
     env:
       LINE: stations
       KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}

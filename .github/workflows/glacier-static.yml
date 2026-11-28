@@ -1,0 +1,79 @@
+# glacier-static — R2 line. As the old line's glacier-static.yml this job only VERIFIES (writes nothing): the glacier
+# contract and the static build named by glacier/v1/index.json, here on the R2 copy (main lines from their manifests,
+# the static build from the seed = branch `glacier`). Same cron minute as the old line.
+#
+# Switch: cron only with repo variable GLACIER_R2=1. Dispatch verifies the live R2 copy (needs the glacier bootstrap).
+name: glacier-static
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch: {}
+
+concurrency:
+  group: r2-glacier-publish-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    if: github.event_name != 'schedule' || vars.GLACIER_R2 == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: main
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts
+            src
+            package.json
+
+      - name: Restore glacier tree
+        uses: actions/cache/restore@v4
+        with:
+          path: gl
+          key: glacier-tree-${{ github.run_id }}
+          restore-keys: glacier-tree-
+
+      - name: Glacier view from R2
+        run: node pipeline/bin/glacier-view.mjs --data gl/data --view view
+
+      - name: Verify (contract, static build) — writes nothing
+        env:
+          LOG_KEY: ${{ secrets.LOG_KEY }}
+        run: |
+          cd "$RUNNER_TEMP/app"
+          node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label verify-glacier-contract --log-out "$RUNNER_TEMP/producer-contract.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/verify-glacier-contract.mjs
+          node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label verify-glacier-static --log-out "$RUNNER_TEMP/producer-static.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/verify-glacier-static.mjs --dir="$GITHUB_WORKSPACE/view/glacier/v1"
+
+      - name: Encrypted logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-glacier-static-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer*.log.enc
+          retention-days: 7
+          if-no-files-found: ignore

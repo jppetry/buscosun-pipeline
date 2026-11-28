@@ -1,0 +1,155 @@
+# glacier-snow — R2 line (pattern W). Same producer (main, as GLACIER_PRODUCER_REF of the old line), same cron
+# minutes as the old line's glacier-snow.yml. The glacier tree comes from R2 (bin/glacier-view.mjs, warm via
+# actions/cache); the snow producer runs unchanged; glacier-publish.mjs runs unchanged against a local Git remote
+# (bin/glacier-publish-r2.mjs), then the line goes to R2 and the shared index/status with If-Match.
+# HTTP cross-reads (obs/v1, branch glacier) go to R2 where the input is live (lib/data-base.mjs, products/live.json).
+#
+# Switch: cron only with repo variable GLACIER_R2=1 (one switch for all glacier lines). Dispatch (default dry) and
+# pushes to r2-dry/glacier-snow run a dry run under _dry/ that is compared with the old line and then deleted.
+name: glacier-snow
+
+on:
+  schedule:
+    - cron: '25 10,15 * * *'
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: Dry run under _dry/ (compared, then deleted)
+        type: boolean
+        default: true
+  push:
+    branches: ['r2-dry/glacier-snow']
+
+concurrency:
+  group: r2-glacier-snow-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  snow:
+    if: github.event_name != 'schedule' || vars.GLACIER_R2 == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event_name == 'schedule' && 15 || 45 }}
+    env:
+      LINE: snow
+      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+    steps:
+      - name: Meter log
+        run: echo "METER_LOG=$RUNNER_TEMP/meter.log" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        id: web
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: main
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts
+            src
+            package.json
+
+      - name: Producer present?
+        id: app
+        run: |
+          cd "$RUNNER_TEMP/app"
+          for f in scripts/glacier/snow.mjs scripts/glacier/glacier-publish.mjs src/glacier/glacierSnowContract.ts; do
+            if [ ! -f "$f" ]; then echo "producer missing ($f) — end without error"; echo "ready=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          done
+          echo "ready=1" >> "$GITHUB_OUTPUT"
+
+      - name: Restore glacier tree
+        if: steps.app.outputs.ready == '1' && env.KEY_PREFIX == ''
+        uses: actions/cache/restore@v4
+        with:
+          path: gl
+          key: glacier-tree-${{ github.run_id }}
+          restore-keys: glacier-tree-
+
+      - name: Bootstrap all glacier lines from the old line (dry — always, under _dry/; live — only those without a manifest)
+        if: steps.app.outputs.ready == '1'
+        run: |
+          FLAG=$([ "$KEY_PREFIX" = "_dry/" ] && echo "--key-prefix _dry/" || echo "--if-missing")
+          for p in glacier-shared glacier-stations glacier-snow glacier-sat glacier-feed glacier-melt; do
+            node pipeline/bin/bootstrap.mjs --product $p $FLAG --work "$RUNNER_TEMP/boot-$p" | tail -1
+          done
+
+      - name: Glacier tree from R2
+        if: steps.app.outputs.ready == '1'
+        run: node pipeline/bin/glacier-view.mjs --data gl/data --key-prefix "$KEY_PREFIX" --etags "$RUNNER_TEMP/etags.json"
+
+      - name: Kill switch
+        id: kill
+        if: steps.app.outputs.ready == '1'
+        run: |
+          if node -e "process.exit(JSON.parse(require('fs').readFileSync('gl/data/glacier/v1/status.json','utf8')).killed===true?0:1)"; then
+            echo "kill switch on — no snow run"; echo "go=0" >> "$GITHUB_OUTPUT"
+          else echo "go=1" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Snow run (producer unchanged)
+        id: run
+        if: steps.app.outputs.ready == '1' && steps.kill.outputs.go == '1'
+        env:
+          LOG_KEY: ${{ secrets.LOG_KEY }}
+        run: |
+          PRELOAD="--import=$GITHUB_WORKSPACE/pipeline/lib/fetch-meter.mjs --import=$GITHUB_WORKSPACE/pipeline/lib/data-base.mjs"
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label glacier-snow --log-out "$RUNNER_TEMP/producer.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs \
+            scripts/glacier/snow.mjs --mode=day --store="$GITHUB_WORKSPACE/gl/data/glacier/v1" --out="$GITHUB_WORKSPACE/out" --patch="$GITHUB_WORKSPACE/patch"
+          echo "wrote=$(test -d "$GITHUB_WORKSPACE/out" && find "$GITHUB_WORKSPACE/out" -type f | wc -l)" >> "$GITHUB_OUTPUT"
+
+      - name: Encrypted producer log
+        if: always() && steps.app.outputs.ready == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-glacier-snow-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer*.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Publish to R2 (glacier-publish.mjs unchanged, local remote)
+        if: steps.run.outputs.wrote != '' && steps.run.outputs.wrote != '0'
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs
+        run: |
+          node pipeline/bin/glacier-publish-r2.mjs --line "$LINE" --app "$RUNNER_TEMP/app" --data gl/data --src out \
+            --index-patch patch/index-patch.json --status-patch patch/status-patch.json \
+            --key-prefix "$KEY_PREFIX" --etags "$RUNNER_TEMP/etags.json" --run "$GITHUB_RUN_ID"
+
+      - name: Save glacier tree
+        if: steps.app.outputs.ready == '1' && env.KEY_PREFIX == '' && !cancelled()
+        uses: actions/cache/save@v4
+        with:
+          path: gl
+          key: glacier-tree-${{ github.run_id }}
+
+      - name: Run status
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == ''
+        env:
+          JOB_OUTCOME: ${{ job.status }}
+        run: node pipeline/bin/cron-status.mjs glacier-snow
+
+      - name: Dry run — compare with the old line, then delete _dry/
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
+        run: |
+          rc=0
+          node pipeline/bin/compare.mjs --products glacier-snow,glacier-shared --key-prefix _dry/ || rc=$?
+          for p in glacier-shared glacier-stations glacier-snow glacier-sat glacier-feed glacier-melt; do node pipeline/bin/drop.mjs --product $p --key-prefix _dry/; done
+          exit $rc
