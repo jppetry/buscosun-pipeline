@@ -1,0 +1,14 @@
+{
+  "name": "glacier-stations",
+  "line": "stations",
+  "oldWorkflow": "glacier-stations.yml",
+  "cron": "12,42 * * * *",
+  "prefixes": [
+    "glacier/v1/stn/"
+  ],
+  "immutable": [
+    "glacier/v1/stn/map/*.json"
+  ],
+  "pointers": [],
+  "slackSec": 0
+}

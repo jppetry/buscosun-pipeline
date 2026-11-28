@@ -84,9 +84,11 @@ jobs:
           key: precipsum-${{ github.run_id }}
           restore-keys: precipsum-
 
-      - name: Dry run — bootstrap _dry/ from the old line
-        if: steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
-        run: node pipeline/bin/bootstrap.mjs --product precipsum --key-prefix _dry/ --work "$RUNNER_TEMP/boot"
+      - name: Bootstrap from the old line (dry — always, under _dry/; live — only if R2 has no manifest yet)
+        if: steps.app.outputs.ready == '1'
+        run: |
+          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product precipsum --key-prefix _dry/ --work "$RUNNER_TEMP/boot"
+          else node pipeline/bin/bootstrap.mjs --product precipsum --if-missing --work "$RUNNER_TEMP/boot"; fi
 
       - name: Store from R2
         if: steps.app.outputs.ready == '1'

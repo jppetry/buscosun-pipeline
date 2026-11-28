@@ -1,0 +1,20 @@
+{
+  "name": "glacier-shared",
+  "note": "Shared pointers of all glacier lines (glacier-publish.mjs patches them on every publish). Written by bin/glacier-publish-r2.mjs with If-Match (412 → re-read, re-run the unchanged publisher). The manifest is the bootstrap snapshot only; compare reads the objects.",
+  "prefixes": [
+    "glacier/v1/index.json",
+    "glacier/v1/status.json"
+  ],
+  "pointers": [
+    "glacier/v1/index.json",
+    "glacier/v1/status.json"
+  ],
+  "immutable": [],
+  "slackSec": 0,
+  "compareIgnore": [
+    "updatedAt",
+    "at",
+    "lastRunAt",
+    "ranAt"
+  ]
+}

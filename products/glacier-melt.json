@@ -1,0 +1,46 @@
+{
+  "name": "glacier-melt",
+  "line": "melt",
+  "oldWorkflow": "glacier-melt.yml",
+  "cron": "20 2,5,8,11,14,17,20,23 * * *",
+  "prefixes": [
+    "glacier/v1/melt/",
+    "glacier/v1/snowpack/"
+  ],
+  "immutable": [
+    "glacier/v1/melt/20*.json",
+    "glacier/v1/melt/wx/20*.json",
+    "glacier/v1/melt/wx/20*/*.json",
+    "glacier/v1/snowpack/20*.json",
+    "glacier/v1/snowpack/pairs/20*.json"
+  ],
+  "pointers": [
+    "glacier/v1/melt/state.json",
+    "glacier/v1/melt/wx/phase.json",
+    "glacier/v1/snowpack/state.json"
+  ],
+  "slackSec": 0,
+  "r2Retention": {
+    "note": "E-R2-3: the producer keeps melt runs 72 h (GLACIER_MELT_KEEP_MS, src/glacier/glacierContract.ts; melt.mjs carries only those), glacier-publish.mjs never prunes melt/ (inventory E(1)). R2 holds the intended 72 h.",
+    "keepMs": 259200000,
+    "dirs": [
+      {
+        "dir": "glacier/v1/melt",
+        "re": "^(\\d{10})\\.json$"
+      },
+      {
+        "dir": "glacier/v1/melt/wx",
+        "re": "^(\\d{10})(\\.json)?$"
+      }
+    ]
+  },
+  "compareAllow": {
+    "glacier/v1/melt/20*.json": "E-R2-3: older than 72 h only in the old line (R2 keeps the intended 72 h)",
+    "glacier/v1/melt/wx/20*.json": "E-R2-3 (see melt)",
+    "glacier/v1/melt/wx/20*/*.json": "E-R2-3 (see melt)"
+  },
+  "inputs": {
+    "point/, ruc/": "old line (git, sparse) until point and ruc are ported",
+    "atmo/v1 (column, raw)": "old line until atmo is live (lib/data-base.mjs)"
+  }
+}

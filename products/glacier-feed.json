@@ -1,0 +1,16 @@
+{
+  "name": "glacier-feed",
+  "line": "feed",
+  "oldWorkflow": "glacier-feed.yml",
+  "cron": "35 5 * * *",
+  "prefixes": [
+    "glacier/v1/feed/",
+    "glacier/v1/card/"
+  ],
+  "immutable": [
+    "glacier/v1/card/*.png"
+  ],
+  "pointers": [],
+  "slackSec": 0,
+  "note": "feed/<current week>.json is rewritten during the week: mutable."
+}

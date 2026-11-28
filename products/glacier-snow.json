@@ -1,0 +1,16 @@
+{
+  "name": "glacier-snow",
+  "line": "snow",
+  "oldWorkflow": "glacier-snow.yml",
+  "cron": "25 10,15 * * *",
+  "prefixes": [
+    "glacier/v1/snow/"
+  ],
+  "exclude": [
+    "glacier/v1/snow/static/**"
+  ],
+  "immutable": [],
+  "pointers": [],
+  "slackSec": 0,
+  "note": "snow/static/{cells,clim} belong to the seed (built locally, never by the cron)."
+}

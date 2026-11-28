@@ -1,0 +1,16 @@
+{
+  "name": "glacier-sat",
+  "line": "sat",
+  "oldWorkflow": "glacier-sat.yml",
+  "cron": "43 16,22 * * *",
+  "prefixes": [
+    "glacier/v1/obs/",
+    "glacier/v1/season/"
+  ],
+  "immutable": [
+    "glacier/v1/obs/*/*/*.json",
+    "glacier/v1/season/*/*/*.json"
+  ],
+  "pointers": [],
+  "slackSec": 0
+}

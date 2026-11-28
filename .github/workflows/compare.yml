@@ -35,6 +35,6 @@ jobs:
         with:
           node-version: '22'
       - env:
-          PRODUCTS: ${{ inputs.products || 'seed,citytemp,radar,obs' }}
+          PRODUCTS: ${{ inputs.products || 'seed,citytemp,radar,obs,precipsum,radiosonde,glacier-shared,glacier-stations,glacier-snow,glacier-sat,glacier-feed,glacier-melt' }}
           SAMPLE: ${{ inputs.sample || '200' }}
         run: node bin/compare.mjs --products "$PRODUCTS" --sample "$SAMPLE"
