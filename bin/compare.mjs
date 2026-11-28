@@ -192,12 +192,27 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
   // `compareInputs` [dotted paths]: where a document names the inputs it was computed from (e.g. road-fc `engine.runs`),
   // other inputs explain other values (one line read a newer slot); only equal inputs with other values are a difference.
   const inputsOf = (doc) => (product.compareInputs ?? []).map((k) => JSON.stringify(k.split('.').reduce((v, s) => v?.[s], doc)));
-  const judge = (label, o, n) => {
+  // `compareUpstream` [{key, doc}]: the document names an upstream run (e.g. road-fc `engine.runs.t1` = a point run) by
+  // id; the same id can hold other contents in the two lines (point: other source holdings). The upstream run document's
+  // source signature (`sources` + per tier `net` files/absent) decides: different upstream inputs explain other values.
+  const upCache = {};
+  const upSig = async (docPath) => (upCache[docPath] ??= (async () => {
+    const [ob, nb] = await Promise.all([oldBuf(docPath, 'main').catch(() => null), fetchBuf(r2.publicUrl(KP + docPath)).catch(() => null)]);
+    const sig = (b) => { try { const d = JSON.parse(b); return JSON.stringify({ s: d.sources, t: (d.tiers ?? []).map((t) => [t.id, Object.fromEntries(Object.entries(t.net ?? {}).map(([k, v]) => [k, [v.files, v.absent]]))]) }); } catch { return null; } };
+    return [ob && sig(ob), nb && sig(nb)];
+  })());
+  const judge = async (label, o, n) => {
     const d = firstDiff(strip(o, ignore), strip(n, ignore));
     if (!d) { res.timingOnly++; return; }
     const io = inputsOf(o), inn = inputsOf(n);
     const k = io.findIndex((x, i) => x !== inn[i] && x !== undefined);
     if (k >= 0) { res.explained.push(`${label} (inputs differ: ${product.compareInputs[k]} ${io[k]?.slice(0, 50)} vs ${inn[k]?.slice(0, 50)})`); return; }
+    for (const u of product.compareUpstream ?? []) {
+      const v = u.key.split('.').reduce((x, s) => x?.[s], o);
+      if (!v) continue;
+      const [a, b] = await upSig(u.doc.replace('$v', v));
+      if (a && b && a !== b) { res.explained.push(`${label} (upstream ${u.doc.replace('$v', v)} differs between the lines: other source holdings)`); return; }
+    }
     const why = allowed(label.split(' ')[0]);
     (why ? res.explained : res.differ).push(why ? `${label} (${why})` : `${label} — ${d}`);
   };
@@ -235,7 +250,7 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     if (gitBlobSha(nb) === old[p]) { res.equal++; return; }
     let o, n;
     try { o = parseDoc(ob, p); n = parseDoc(nb, p); } catch { res.differ.push(`${p} (not JSON, bytes differ)`); return; }
-    judge(p, o, n);
+    await judge(p, o, n);
   });
   for (const e of errors) res.differ.push(`${e.item} (${e.error.message})`);
   // `compareBinInputs` {re, doc, tier, field}: binary chunks (point cube) carry no inputs themselves; their run document
@@ -267,7 +282,7 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     if (gitBlobSha(nb) === old[p]) { res.equal++; return; }
     let o, n;
     try { o = parseDoc(ob, p); n = parseDoc(nb, q); } catch { res.differ.push(`${q} ↔ ${p} (not JSON, bytes differ)`); return; }
-    judge(`${q} ↔ ${p}`, o, n);
+    await judge(`${q} ↔ ${p}`, o, n);
   });
   for (const e of pe) res.differ.push(`${e.item[1]} (${e.error.message})`);
   const ok = !res.missing.length && !res.extra.length && !res.differ.length;

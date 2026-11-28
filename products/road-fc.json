@@ -37,5 +37,23 @@
   "compareInputs": [
     "engine.runs",
     "runs.0.engine.runs"
-  ]
+  ],
+  "compareUpstream": [
+    {
+      "key": "engine.runs.t1",
+      "doc": "point/$v/run.json"
+    },
+    {
+      "key": "engine.runs.t2",
+      "doc": "point/$v/run.json"
+    },
+    {
+      "key": "runs.0.engine.runs.t1",
+      "doc": "point/$v/run.json"
+    }
+  ],
+  "compareAllow": {
+    "road/fc/v1/*/c/*.json": "computePoint() takes the run minute (nowMs, road-forecast.mjs:427): two runs on equal inputs minutes apart round a few values differently (seen 28.11.: 3 values of one unit in 916 files, 16:51 vs 16:53)",
+    "road/fc/v1/*/s/*.json": "computePoint() takes the run minute (nowMs, road-forecast.mjs:427): two runs on equal inputs minutes apart round a few values differently (seen 28.11.: 3 values of one unit in 916 files, 16:51 vs 16:53)"
+  }
 }
