@@ -1,0 +1,255 @@
+# sea — R2 line (pattern W). Same producers (main, as the old line clones main), same steps and cron minutes as the old
+# line's sea.yml. The store (sea/v1) comes from R2: the sea manifest plus the seeded static catalogues; bin/publish.mjs
+# replaces sea-publish.mjs with its rules (products/sea.json). The cube (point/) still comes from the old line until
+# point is ported; HTTP cross-reads go to R2 where the input is live (lib/data-base.mjs).
+#
+# Switch: cron only with repo variable SEA_R2=1. Dispatch (default dry) and pushes to r2-dry/sea run a dry run under
+# _dry/ that is compared with the old line and then deleted.
+name: sea
+
+on:
+  schedule:
+    - cron: '4,19,34,49 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: Dry run under _dry/ (compared, then deleted)
+        type: boolean
+        default: true
+  push:
+    branches: ['r2-dry/sea']
+
+concurrency:
+  group: r2-sea-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sea:
+    if: github.event_name != 'schedule' || vars.SEA_R2 == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
+      REPACK_BZIP2: '1'
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+      LOG_KEY: ${{ secrets.LOG_KEY }}
+    steps:
+      - name: Meter log, helpers
+        run: |
+          echo "METER_LOG=$RUNNER_TEMP/meter.log" >> "$GITHUB_ENV"
+          echo "PRELOAD=--import=$GITHUB_WORKSPACE/pipeline/lib/fetch-meter.mjs --import=$GITHUB_WORKSPACE/pipeline/lib/data-base.mjs" >> "$GITHUB_ENV"
+          echo "STORE=$GITHUB_WORKSPACE/tree/sea/v1" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        id: web
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: main
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts
+            src
+            package.json
+            public/climaGrid.json
+
+      - name: Producer present?
+        id: app
+        run: |
+          cd "$RUNNER_TEMP/app"
+          for f in scripts/sea/sea-derive.mjs scripts/sea/sea-text.mjs src/sea/seaContract.ts src/sea/seaText.ts; do
+            if [ ! -f "$f" ]; then echo "producer missing ($f) — end without error"; echo "ready=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          done
+          npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund bz2@1 jsfive@0.4 > /dev/null
+          echo "ready=1" >> "$GITHUB_OUTPUT"
+
+      - name: Bootstrap from the old line (dry — always, under _dry/; live — only if R2 has no manifest yet)
+        if: steps.app.outputs.ready == '1'
+        run: |
+          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product sea --key-prefix _dry/ --work "$RUNNER_TEMP/boot"
+          else node pipeline/bin/bootstrap.mjs --product sea --if-missing --work "$RUNNER_TEMP/boot"; fi
+
+      - name: Store from R2 (sea manifest + seeded static catalogues)
+        if: steps.app.outputs.ready == '1'
+        run: |
+          node pipeline/bin/materialize.mjs --product sea --dir tree --key-prefix "$KEY_PREFIX"
+          node pipeline/bin/materialize.mjs --product seed --dir tree --only sea/v1/static/
+          test -f tree/sea/v1/static/spots.json || { echo "sea/v1/static/spots.json missing"; exit 1; }
+
+      # Every producer step as in the old line (same order, same continue-on-error), output via bin/quiet.mjs.
+      - name: Texts
+        id: text
+        if: steps.app.outputs.ready == '1'
+        continue-on-error: true
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label sea-text --log-out "$RUNNER_TEMP/log-text.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/sea/sea-text.mjs --store="$STORE"
+
+      - name: Field run due?
+        id: due
+        if: steps.app.outputs.ready == '1'
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label sea-check --last-line "$RUNNER_TEMP/due.json" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/sea/sea-derive.mjs --store="$STORE" --check
+          RUN=$(node -e "try{const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(/^\d{10}$/.test(j.due||'')?j.due:'')}catch{}" "$RUNNER_TEMP/due.json")
+          echo "field run due: ${RUN:-no}"; echo "run=$RUN" >> "$GITHUB_OUTPUT"
+
+      - name: Wind refresh due?
+        id: wdue
+        if: steps.app.outputs.ready == '1' && steps.due.outputs.run == ''
+        continue-on-error: true
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label sea-wind-check --last-line "$RUNNER_TEMP/wdue.json" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/sea/sea-derive.mjs --store="$STORE" --wind-check
+          DUE=$(node -e "try{const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(j.due===true?String(j.indexT1||''):'')}catch{}" "$RUNNER_TEMP/wdue.json")
+          echo "wind refresh due: ${DUE:-no}"; echo "t1=$DUE" >> "$GITHUB_OUTPUT"
+
+      - name: Lakes due?
+        id: ldue
+        if: steps.app.outputs.ready == '1'
+        continue-on-error: true
+        run: |
+          cd "$RUNNER_TEMP/app"
+          if [ ! -f scripts/sea/sea-lakes.mjs ] || [ ! -f "$STORE/static/spots-lakes.json" ]; then echo "lakes: nothing to do"; exit 0; fi
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label sea-lakes-check --last-line "$RUNNER_TEMP/ldue.json" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/sea/sea-lakes.mjs --store="$STORE" --check
+          DUE=$(node -e "try{const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(j.due===true?'1':'')}catch{}" "$RUNNER_TEMP/ldue.json")
+          echo "lakes due: ${DUE:-no}"; echo "due=$DUE" >> "$GITHUB_OUTPUT"
+
+      - name: Cube checkout (point/, old line until point is ported)
+        if: steps.due.outputs.run != '' || steps.wdue.outputs.t1 != '' || steps.ldue.outputs.due == '1'
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: jppetry/buscosun-data
+          ref: main
+          path: cube
+          fetch-depth: 1
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: point
+          sparse-checkout-cone-mode: true
+
+      - name: Field run
+        id: field
+        if: steps.due.outputs.run != ''
+        continue-on-error: true
+        env:
+          RUN: ${{ steps.due.outputs.run }}
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label sea-field --log-out "$RUNNER_TEMP/log-field.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/sea/sea-derive.mjs \
+            --store="$STORE" --data="$GITHUB_WORKSPACE/cube" --cache="$GITHUB_WORKSPACE/cache" --run="$RUN"
+
+      - name: Wind refresh
+        id: wind
+        if: steps.wdue.outputs.t1 != ''
+        continue-on-error: true
+        run: |
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label sea-wind --log-out "$RUNNER_TEMP/log-wind.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/sea/sea-derive.mjs \
+            --store="$STORE" --data="$GITHUB_WORKSPACE/cube" --wind
+
+      - name: Lakes
+        id: lakes
+        if: steps.app.outputs.ready == '1'
+        continue-on-error: true
+        env:
+          SEA_LAKES: ${{ vars.SEA_LAKES || '1' }}
+          SEA_LAKES_WT: ${{ vars.SEA_LAKES_WT || '1' }}
+        run: |
+          cd "$RUNNER_TEMP/app"
+          if [ ! -f scripts/sea/sea-lakes.mjs ] || [ ! -f "$STORE/static/spots-lakes.json" ]; then echo "lakes: step skipped"; exit 0; fi
+          DATA=""; if [ -f "$GITHUB_WORKSPACE/cube/point/index.json" ]; then DATA="--data=$GITHUB_WORKSPACE/cube"; fi
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label sea-lakes --log-out "$RUNNER_TEMP/log-lakes.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/sea/sea-lakes.mjs --store="$STORE" $DATA
+
+      - name: Gauges
+        id: gauges
+        if: steps.app.outputs.ready == '1'
+        continue-on-error: true
+        run: |
+          cd "$RUNNER_TEMP/app"
+          if [ ! -f scripts/sea/sea-gauges.mjs ]; then echo "gauges: step skipped"; exit 0; fi
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label sea-gauges --log-out "$RUNNER_TEMP/log-gauges.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/sea/sea-gauges.mjs --store="$STORE"
+
+      - name: DMI
+        id: dmi
+        if: steps.app.outputs.ready == '1'
+        continue-on-error: true
+        run: |
+          cd "$RUNNER_TEMP/app"
+          if [ ! -f scripts/sea/sea-dmi.mjs ]; then echo "dmi: step skipped"; exit 0; fi
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label sea-dmi --log-out "$RUNNER_TEMP/log-dmi.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/sea/sea-dmi.mjs --store="$STORE"
+
+      - name: Currents
+        id: current
+        if: steps.app.outputs.ready == '1'
+        continue-on-error: true
+        run: |
+          cd "$RUNNER_TEMP/app"
+          if [ ! -f scripts/sea/sea-current.mjs ]; then echo "currents: step skipped"; exit 0; fi
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label sea-current --log-out "$RUNNER_TEMP/log-current.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/sea/sea-current.mjs --store="$STORE"
+
+      - name: Encrypted producer logs
+        if: always() && steps.app.outputs.ready == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-sea-${{ github.run_id }}
+          path: ${{ runner.temp }}/log-*.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Publish to R2
+        if: steps.app.outputs.ready == '1'
+        env:
+          WEB_SHA: ${{ steps.web.outputs.sha }}
+        run: |
+          OLD_SHA="$(git -C cube rev-parse HEAD 2>/dev/null || echo none)"
+          NODE_OPTIONS="$PRELOAD" node pipeline/bin/publish.mjs --product sea --dir tree --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" \
+            --inputs "{\"web\":\"$WEB_SHA\",\"cube\":\"old line $OLD_SHA\"}"
+
+      - name: Field run failed
+        if: steps.field.outcome == 'failure' || steps.text.outcome == 'failure' || steps.wind.outcome == 'failure' || steps.gauges.outcome == 'failure' || steps.dmi.outcome == 'failure' || steps.current.outcome == 'failure' || steps.lakes.outcome == 'failure'
+        run: |
+          echo "a text, field, gauge, DMI, current or lakes step was red; what was valid has been published"
+          exit 1
+
+      - name: Run status
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == ''
+        env:
+          JOB_OUTCOME: ${{ job.status }}
+        run: node pipeline/bin/cron-status.mjs sea
+
+      - name: Dry run — compare with the old line, then delete _dry/
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
+        env:
+        run: |
+          rc=0
+          node pipeline/bin/compare.mjs --products sea --key-prefix _dry/ || rc=$?
+          node pipeline/bin/drop.mjs --product sea --key-prefix _dry/
+          exit $rc

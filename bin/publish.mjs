@@ -64,7 +64,11 @@ export async function publish({ product: name, dir, keyPrefix = '', bootstrap = 
     bufs[p] = h.buf;
   }
   const base = force ? null : prev;
-  const { changed: changedRaw, kept, due, pending } = manifest.diff(base, files, { slackMs: (product.slackSec ?? 0) * 1000 });
+  const { changed: changedRaw, kept: keptRaw, due, pending } = manifest.diff(base, files, { slackMs: (product.slackSec ?? 0) * 1000 });
+  // `volatileAlone`: skip a volatile-only change only when nothing else changed — the old publisher's rule for products
+  // that drop a status-only commit but commit the fresh status together with real changes (sea-publish.mjs).
+  const kept = product.volatileAlone && changedRaw.length ? [] : keptRaw;
+  if (kept !== keptRaw) changedRaw.push(...keptRaw);
   // A volatile-only change keeps the previous entry: R2 still holds the previous bytes.
   for (const p of kept) files[p] = prev.files[p];
   const changed = changedRaw.sort();
