@@ -131,6 +131,25 @@ jobs:
           NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label verify-point-data --log-out "$RUNNER_TEMP/producer-verify-point-data.log.enc" -- \
             node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/verify-point-data.mjs
 
+      # Source holdings: the old line's cube step starts ≈ 210–280 s after the cron minute (it has a job before this one),
+      # the R2 job ≈ 60–80 s earlier, so R2 saw fewer DWD/MeteoSwiss files (deviations.md). Not before cron + N s (schedule
+      # only); JOB_T0 moves by the wait, as the old line's job starts later too (FIELD_END_MIN counts from it).
+      - name: Wait for the old line's cube start (t1)
+        if: github.event_name == 'schedule'
+        env:
+          CRON_MIN: '40'
+          NOT_BEFORE_SEC: ${{ vars.POINT_R2_CUBE_NOT_BEFORE_SEC || '270' }}
+        run: |
+          now=$(date -u +%s)
+          target=$(( $(date -u -d "$(date -u +%Y-%m-%dT%H):$CRON_MIN:00" +%s) + NOT_BEFORE_SEC ))
+          if [ $(( target - now )) -gt 1800 ]; then target=$(( target - 3600 )); fi
+          wait=$(( target - now ))
+          if [ "$wait" -gt 300 ]; then wait=300; fi
+          if [ "$wait" -gt 0 ]; then
+            echo "cube start held $wait s (cron :$CRON_MIN + $NOT_BEFORE_SEC s)"; sleep "$wait"
+            echo "JOB_T0=$(( JOB_T0 + wait ))" >> "$GITHUB_ENV"
+          else echo "cube start not held ($(( -wait )) s after cron :$CRON_MIN + $NOT_BEFORE_SEC s)"; fi
+
       - name: Build point cube — t1 (producer unchanged)
         env:
           POINT_OUT: ${{ github.workspace }}/tree/point
@@ -293,6 +312,25 @@ jobs:
           cd "$RUNNER_TEMP/app"
           NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label verify-point-data --log-out "$RUNNER_TEMP/producer-verify-point-data.log.enc" -- \
             node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/verify-point-data.mjs
+
+      # Source holdings: the old line's cube step starts ≈ 210–280 s after the cron minute (it has a job before this one),
+      # the R2 job ≈ 60–80 s earlier, so R2 saw fewer DWD/MeteoSwiss files (deviations.md). Not before cron + N s (schedule
+      # only); JOB_T0 moves by the wait, as the old line's job starts later too (FIELD_END_MIN counts from it).
+      - name: Wait for the old line's cube start (t2)
+        if: github.event_name == 'schedule'
+        env:
+          CRON_MIN: '30'
+          NOT_BEFORE_SEC: ${{ vars.POINT_R2_CUBE_NOT_BEFORE_SEC || '270' }}
+        run: |
+          now=$(date -u +%s)
+          target=$(( $(date -u -d "$(date -u +%Y-%m-%dT%H):$CRON_MIN:00" +%s) + NOT_BEFORE_SEC ))
+          if [ $(( target - now )) -gt 1800 ]; then target=$(( target - 3600 )); fi
+          wait=$(( target - now ))
+          if [ "$wait" -gt 300 ]; then wait=300; fi
+          if [ "$wait" -gt 0 ]; then
+            echo "cube start held $wait s (cron :$CRON_MIN + $NOT_BEFORE_SEC s)"; sleep "$wait"
+            echo "JOB_T0=$(( JOB_T0 + wait ))" >> "$GITHUB_ENV"
+          else echo "cube start not held ($(( -wait )) s after cron :$CRON_MIN + $NOT_BEFORE_SEC s)"; fi
 
       - name: Build point cube — t2 (producer unchanged)
         env:
@@ -475,6 +513,25 @@ jobs:
           cd "$RUNNER_TEMP/app"
           NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label verify-point-data --log-out "$RUNNER_TEMP/producer-verify-point-data.log.enc" -- \
             node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/verify-point-data.mjs
+
+      # Source holdings: the old line's cube step starts ≈ 210–280 s after the cron minute (it has a job before this one),
+      # the R2 job ≈ 60–80 s earlier, so R2 saw fewer DWD/MeteoSwiss files (deviations.md). Not before cron + N s (schedule
+      # only); JOB_T0 moves by the wait, as the old line's job starts later too (FIELD_END_MIN counts from it).
+      - name: Wait for the old line's cube start (t3)
+        if: github.event_name == 'schedule'
+        env:
+          CRON_MIN: '55'
+          NOT_BEFORE_SEC: ${{ vars.POINT_R2_CUBE_NOT_BEFORE_SEC || '270' }}
+        run: |
+          now=$(date -u +%s)
+          target=$(( $(date -u -d "$(date -u +%Y-%m-%dT%H):$CRON_MIN:00" +%s) + NOT_BEFORE_SEC ))
+          if [ $(( target - now )) -gt 1800 ]; then target=$(( target - 3600 )); fi
+          wait=$(( target - now ))
+          if [ "$wait" -gt 300 ]; then wait=300; fi
+          if [ "$wait" -gt 0 ]; then
+            echo "cube start held $wait s (cron :$CRON_MIN + $NOT_BEFORE_SEC s)"; sleep "$wait"
+            echo "JOB_T0=$(( JOB_T0 + wait ))" >> "$GITHUB_ENV"
+          else echo "cube start not held ($(( -wait )) s after cron :$CRON_MIN + $NOT_BEFORE_SEC s)"; fi
 
       - name: Build point cube — t3 (producer unchanged)
         env:
