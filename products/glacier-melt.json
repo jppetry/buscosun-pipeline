@@ -42,5 +42,8 @@
   "inputs": {
     "point/, ruc/": "old line (git, sparse) until point and ruc are ported",
     "atmo/v1 (column, raw)": "old line until atmo is live (lib/data-base.mjs)"
-  }
+  },
+  "compareIgnore": [
+    "runAt"
+  ]
 }

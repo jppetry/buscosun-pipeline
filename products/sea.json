@@ -50,7 +50,8 @@
     "buildS",
     "computedAt",
     "path",
-    "stamp"
+    "stamp",
+    "fetchedAt"
   ],
   "slackSec": 0,
   "inputs": {
