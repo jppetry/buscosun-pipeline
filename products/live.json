@@ -5,6 +5,8 @@
     "road/v1/",
     "obs/v1/",
     "citytemp/v1/",
-    "glacier/v1/static/"
+    "glacier/v1/static/",
+    "precipsum/v1/",
+    "radiosonde/v1/"
   ]
 }
