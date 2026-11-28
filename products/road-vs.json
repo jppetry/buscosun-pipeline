@@ -22,5 +22,17 @@
   "inputs": {
     "road/fc/v1/": "R2 once road-fc is live, else the old line (bin/inputs.mjs)",
     "road/v1/": "R2 (radar live)"
+  },
+  "compareInputs": [
+    "engine.obsSlot",
+    "engine.runs",
+    "obsSlot",
+    "runs.0.obsSlot",
+    "runs.0.engine.obsSlot"
+  ],
+  "compareAllow": {
+    "road/vs/v1/state.json.gz": "assimilates the GMA measurements up to engine.obsSlot; R2 road/v1 is about one slot fresher than the old line at the same cron minute (run files show the slots, e.g. 2611281630 vs 2611281615) — state, shadow pairs and the coupled count follow the newer measurements",
+    "road/vs/v1/shadow/*.jsonl.gz": "assimilates the GMA measurements up to engine.obsSlot; R2 road/v1 is about one slot fresher than the old line at the same cron minute (run files show the slots, e.g. 2611281630 vs 2611281615) — state, shadow pairs and the coupled count follow the newer measurements",
+    "road/vs/v1/index.json": "assimilates the GMA measurements up to engine.obsSlot; R2 road/v1 is about one slot fresher than the old line at the same cron minute (run files show the slots, e.g. 2611281630 vs 2611281615) — state, shadow pairs and the coupled count follow the newer measurements"
   }
 }

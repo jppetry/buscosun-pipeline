@@ -11,6 +11,9 @@
     "glacier/v1/",
     "sea/v1/",
     "atmo/v1/",
-    "road/fc/v1/"
+    "road/fc/v1/",
+    "road/vs/v1/",
+    "ruc/v1/",
+    "point/"
   ]
 }

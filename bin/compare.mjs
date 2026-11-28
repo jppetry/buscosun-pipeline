@@ -8,6 +8,7 @@
 //             differ between the lines, design §12). Deviations listed in `compare.allow` pass.
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
@@ -135,6 +136,12 @@ function firstDiff(a, b, path = '') {
   }
   return `${path || '.'}: ${JSON.stringify(a)?.slice(0, 60)} vs ${JSON.stringify(b)?.slice(0, 60)}`;
 }
+// JSON documents, also gzipped and JSON Lines (road-vs forcing/state/shadow): compared by structure and values.
+const isDoc = (p) => /\.jsonl?(\.gz)?$/.test(p);
+function parseDoc(buf, p) {
+  const text = (p.endsWith('.gz') ? gunzipSync(buf) : buf).toString('utf8');
+  return /\.jsonl(\.gz)?$/.test(p) ? text.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)) : JSON.parse(text);
+}
 async function oldBuf(p, branch) { return fetchBuf(oldUrl(p, branch)); }
 async function r2Buf(p) { const o = await r2.get(KP + p); return o?.body ?? null; }
 
@@ -210,10 +217,10 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     const e = m.files[p];
     const immutable = policy(p).cacheControl !== MUTABLE;
     let g = e[3];
-    if (immutable || !p.endsWith('.json')) {
+    if (immutable || !isDoc(p)) {
       if (!g) { const b = await r2Buf(p); g = b ? gitBlobSha(b) : null; }
       if (g === old[p]) { res.equal++; return; }
-      if (immutable || !p.endsWith('.json')) {
+      if (immutable || !isDoc(p)) {
         const why = allowed(p);
         (why ? res.explained : res.differ).push(why ? `${p} (${why})` : `${p} (bytes differ${immutable ? ', path-unique' : ''})`);
         return;
@@ -224,7 +231,7 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     if (!ob || !nb) { res.differ.push(`${p} (unreadable)`); return; }
     if (gitBlobSha(nb) === old[p]) { res.equal++; return; }
     let o, n;
-    try { o = JSON.parse(ob); n = JSON.parse(nb); } catch { res.differ.push(`${p} (not JSON, bytes differ)`); return; }
+    try { o = parseDoc(ob, p); n = parseDoc(nb, p); } catch { res.differ.push(`${p} (not JSON, bytes differ)`); return; }
     judge(p, o, n);
   });
   for (const e of errors) res.differ.push(`${e.item} (${e.error.message})`);
@@ -237,7 +244,7 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     if (!ob || !nb) { res.differ.push(`${q} (unreadable)`); return; }
     if (gitBlobSha(nb) === old[p]) { res.equal++; return; }
     let o, n;
-    try { o = JSON.parse(ob); n = JSON.parse(nb); } catch { res.differ.push(`${q} ↔ ${p} (not JSON, bytes differ)`); return; }
+    try { o = parseDoc(ob, p); n = parseDoc(nb, q); } catch { res.differ.push(`${q} ↔ ${p} (not JSON, bytes differ)`); return; }
     judge(`${q} ↔ ${p}`, o, n);
   });
   for (const e of pe) res.differ.push(`${e.item[1]} (${e.error.message})`);

@@ -3,7 +3,9 @@
   "note": "Pattern W with a local remote: build-point-cube / build-point-fields / build-stations and publish-point.mjs (POINT_PUSH=1) run unchanged against a throw-away local remote holding the R2 state; POINT_CDN_SYNC=0 (no warm-ups) and lib/data-base.mjs blocks the one remaining jsDelivr purge. The pushed tree goes to R2. point/index.json `commit` names a commit of the local repo (deviations.md). The seeded manual files (fusion/stack tables, clima, clima-grid, urban) stay with the seed; point/static/{hmodel,z0mod} belong to point.",
   "oldWorkflow": "point.yml",
   "cron": "40 1,4,7,10,13,16,19,22 | 30 4,10,16,22 | 55 9,21 | 50 0-3,5-9,11-15,17-21,23",
-  "prefixes": ["point/"],
+  "prefixes": [
+    "point/"
+  ],
   "exclude": [
     "**/.build/**",
     "**/*.tmp",
@@ -14,14 +16,33 @@
     "point/static/clima-grid/**",
     "point/static/urban/**"
   ],
-  "pointers": ["point/20*/run.json", "point/stations/catalog.json", "point/field/v1/budget.json", "point/field/v1/index.json", "point/sources.json", "point/calib.json", "point/index.json"],
+  "pointers": [
+    "point/20*/run.json",
+    "point/stations/catalog.json",
+    "point/field/v1/budget.json",
+    "point/field/v1/index.json",
+    "point/sources.json",
+    "point/calib.json",
+    "point/index.json"
+  ],
   "immutable": [
     "point/20*/t*/*.bin",
     "point/stations/20*/**",
     "point/stations-s/20*/**",
     "point/field/v1/20*/t*/*.png"
   ],
-  "compareIgnore": ["commit", "publishedAt", "builtAtMs", "timing"],
+  "compareIgnore": [
+    "commit",
+    "publishedAt",
+    "builtAtMs",
+    "timing",
+    "at",
+    "durationMs",
+    "ms",
+    "updatedAtMs"
+  ],
   "slackSec": 0,
-  "inputs": { "index.json (ICON-D2 repack index)": "R2 once build is live, else the old line (bin/inputs.mjs)" }
+  "inputs": {
+    "index.json (ICON-D2 repack index)": "R2 once build is live, else the old line (bin/inputs.mjs)"
+  }
 }
