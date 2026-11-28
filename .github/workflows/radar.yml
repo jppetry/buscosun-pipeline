@@ -6,7 +6,8 @@
 # State: radar/ + road/v1/ come from R2 (manifest). Inputs of other products (road/fc/v1, index.json, runs/) come from
 # the old line (read-only sparse clone, refreshed after publishes, E-R2-4). Env = what the old line DEPLOYS
 # (RADAR_HD250_SRC hx, not the template value px250).
-# GeoSphere: INCA /metadata every INCA_CHECK_SEC (old line: 45 s) plus a per-hour cap in lib/fetch-meter.mjs, so both
+# GeoSphere: INCA /metadata every INCA_CHECK_SEC = 45 s as the old line, but only from 28 min after the last INCA run
+# (GEOSPHERE_INCA_WINDOW_MIN, lib/fetch-meter.mjs — before that no new run can exist) plus a per-hour cap, so both
 # lines together stay under 200/h (docs/deviations.md). Off: repo variable RADAR_R2_KILL=1.
 name: radar
 
@@ -97,7 +98,8 @@ jobs:
           R2_PUBLISH_CMD: ${{ github.workspace }}/pipeline/bin/r2-publish-cmd.mjs
           R2_STATE_DIR: ${{ runner.temp }}/r2-state
           R2_INPUT_REFRESH_DIR: ${{ github.workspace }}/inputs
-          INCA_CHECK_SEC: ${{ vars.RADAR_R2_INCA_CHECK_SEC || '120' }}
+          INCA_CHECK_SEC: ${{ vars.RADAR_R2_INCA_CHECK_SEC || '45' }}
+          GEOSPHERE_INCA_WINDOW_MIN: ${{ vars.RADAR_R2_INCA_WINDOW_MIN || '28' }}
           GEOSPHERE_MAX_PER_H: ${{ vars.RADAR_R2_GEOSPHERE_MAX_PER_H || '40' }}
           METER_LOG: ${{ runner.temp }}/meter.log
           NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs

@@ -18,7 +18,7 @@ import { gitBlobSha } from '../lib/manifest.mjs';
 import { loadProduct, MUTABLE, globRe } from '../lib/cachePolicy.mjs';
 import { headSha, OLD_REPO } from '../lib/oldline.mjs';
 
-const { values: a } = parseArgs({ options: { products: { type: 'string', default: 'seed' }, sample: { type: 'string', default: '0' }, 'no-status': { type: 'boolean', default: false }, 'key-prefix': { type: 'string', default: '' }, slots: { type: 'string', default: '3' } } });
+const { values: a } = parseArgs({ options: { products: { type: 'string', default: 'seed' }, sample: { type: 'string', default: '0' }, 'no-status': { type: 'boolean', default: false }, 'key-prefix': { type: 'string', default: '' }, slots: { type: 'string', default: '3' }, full: { type: 'boolean', default: false } } });
 const KP = a['key-prefix'];
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const log = (m) => console.log(`[compare] ${m}`);
@@ -345,8 +345,78 @@ async function compareObs() {
   return { ok, ...out };
 }
 
+// --full: the whole key space of buscosun-data (main + glacier at the SHAs read at start) against R2. Every old-line path
+// is assigned to the product (or the seed) that owns it and compared with that product's rules; a path no product and no
+// seed covers is "unowned" and counts as missing. Infrastructure (.github/, scripts/, .gitattributes) never goes to R2.
+const INFRA = [/^\.github\//, /^scripts\//, /^\.gitattributes$/];
+async function compareFull() {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const dir = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'products');
+  const products = readdirSync(dir).filter((f) => f.endsWith('.json') && f !== 'live.json').map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')));
+  const covers = (pre, x) => (pre.endsWith('/') ? x.startsWith(pre) : x === pre);
+  const trees = { main: oldTree(['.'], 'main'), glacier: oldTree(['glacier'], 'glacier') };
+  const seed = products.find((p) => p.name === 'seed');
+  const seedOwned = Object.keys(seed.ownedBy ?? {});
+  const seedHas = (p) => seed.prefixes.some((x) => covers(x, p)) && !seedOwned.some((o) => p.startsWith(o)) && !(seed.exclude ?? []).some((g) => globRe(g).test(p));
+  const out = { totals: { old: 0, equal: 0, timingOnly: 0, explained: 0, differ: 0, missing: 0, rolled: 0 }, products: {}, unowned: [] };
+  const assigned = new Set();
+  // seed (both branches): bytes vs the old tree
+  const sm = await manifest.load('seed');
+  const seedPaths = [...Object.keys(trees.main).filter(seedHas).map((p) => ['main', p]), ...Object.keys(trees.glacier).filter(seedHas).map((p) => ['glacier', p])];
+  const sr = { equal: 0, differ: [], missing: [] };
+  await r2.parallel(seedPaths, 16, async ([b, p]) => {
+    assigned.add(`${b}:${p}`);
+    if (!sm?.files[p]) return sr.missing.push(p);
+    let g = sm.files[p][3];
+    if (!g) { const o = await r2.get(p); g = o ? gitBlobSha(o.body) : null; }
+    (g === trees[b][p] ? sr.equal++ : sr.differ.push(p));
+  });
+  out.products.seed = { old: seedPaths.length, equal: sr.equal, differ: sr.differ.slice(0, 30), missing: sr.missing.slice(0, 30), nDiffer: sr.differ.length, nMissing: sr.missing.length };
+  Object.assign(out.totals, { old: out.totals.old + seedPaths.length, equal: out.totals.equal + sr.equal, differ: out.totals.differ + sr.differ.length, missing: out.totals.missing + sr.missing.length });
+  log(`full seed: ${seedPaths.length} old · ${sr.equal} equal · ${sr.differ.length} differ · ${sr.missing.length} missing`);
+  for (const product of products.filter((p) => p.name !== 'seed' && p.prefixes)) {
+    const branch = product.branch ?? 'main';
+    const ex = (product.exclude ?? []).map(globRe);
+    const old = {};
+    for (const [p, s] of Object.entries(trees[branch])) {
+      if (assigned.has(`${branch}:${p}`) || !product.prefixes.some((x) => covers(x, p)) || ex.some((re) => re.test(p))) continue;
+      old[p] = s; assigned.add(`${branch}:${p}`);
+    }
+    const n = Object.keys(old).length;
+    const m = await manifest.load(product.name);
+    if (!m) {
+      out.products[product.name] = { old: n, note: 'not on R2 yet (no manifest)', missing: n };
+      out.totals.old += n; out.totals.missing += n;
+      log(`full ${product.name}: ${n} old · NOT ON R2`);
+      continue;
+    }
+    let r;
+    if (product.name === 'obs') {
+      const o = await compareObs();
+      // value equality per file is the obs rule (timing appends values); a file present on both sides with equal common values counts as equal
+      const files = Object.keys(old);
+      const bad = files.filter((p) => !m.files[p]);
+      r = { checked: files.length - bad.length, equal: o.ok ? files.length - bad.length : 0, timingOnly: 0, nExplained: 0, nDiffer: o.ok ? 0 : files.length - bad.length, nMissing: bad.length, missing: bad, rolled: { onlyOld: 0, onlyR2: 0 }, differ: o.ok ? [] : ['obs value comparison failed (see obs)'] };
+    } else r = await compareFiles(product.name, { product, m, old, branch, quiet: true });
+    const rolledOld = r.rolled?.onlyOld ?? 0;
+    out.products[product.name] = { old: n, equal: r.equal, timingOnly: r.timingOnly, explained: r.nExplained, differ: r.nDiffer, missing: r.nMissing, rolledOld, samples: { differ: (r.differ ?? []).slice(0, 10), missing: (r.missing ?? []).slice(0, 10), explained: (r.explained ?? []).slice(0, 5) } };
+    out.totals.old += n; out.totals.equal += r.equal; out.totals.timingOnly += r.timingOnly; out.totals.explained += r.nExplained;
+    out.totals.differ += r.nDiffer; out.totals.missing += r.nMissing; out.totals.rolled += rolledOld;
+    log(`full ${product.name}: ${n} old · ${r.equal} byte-equal · ${r.timingOnly} equal except clock fields · ${r.nExplained} explained · ${r.nDiffer} differ · ${r.nMissing} missing · ${rolledOld} outside R2's window (timing)`);
+    for (const x of [...(r.differ ?? []).slice(0, 4), ...(r.missing ?? []).slice(0, 3).map((p) => `missing ${p}`)]) log(`    ${x}`);
+  }
+  for (const b of ['main', 'glacier']) for (const p of Object.keys(trees[b])) if (!assigned.has(`${b}:${p}`) && !INFRA.some((re) => re.test(p))) out.unowned.push(`${b}:${p}`);
+  out.totals.old += out.unowned.length; out.totals.missing += out.unowned.length;
+  log(`full: unowned ${out.unowned.length}${out.unowned.length ? ` (${out.unowned.slice(0, 5).join(', ')})` : ''}`);
+  log(`full TOTAL: ${out.totals.old} old-line paths · equal ${out.totals.equal + out.totals.timingOnly} (bytes ${out.totals.equal}, clock fields only ${out.totals.timingOnly}) · explained ${out.totals.explained} · rolling-window timing ${out.totals.rolled} · differ ${out.totals.differ} · missing ${out.totals.missing}`);
+  out.ok = out.totals.differ === 0 && out.totals.missing === 0;
+  return out;
+}
+
 const report = { schema: 1, checkedAt: new Date().toISOString(), oldLine: SHAS, products: {} };
-for (const p of a.products.split(',').filter(Boolean)) report.products[p] = p === 'seed' ? await compareSeed(Number(a.sample)) : p === 'radar' ? await compareRadar(Number(a.slots)) : p === 'obs' ? await compareObs() : await compareProduct(p);
+if (a.full) a.products = 'full';
+for (const p of a.products.split(',').filter(Boolean)) report.products[p] = p === 'full' ? await compareFull() :p === 'seed' ? await compareSeed(Number(a.sample)) : p === 'radar' ? await compareRadar(Number(a.slots)) : p === 'obs' ? await compareObs() : await compareProduct(p);
 report.ok = Object.values(report.products).every((r) => r.ok);
 // Dry runs keep their report under the scratch prefix (drop removes manifest keys only), so a red dry run can be read back.
 if (!a['no-status']) await r2.put(KP ? `${KP}_status/compare-${a.products.replace(/,/g, '+')}.json` : '_status/compare.json',JSON.stringify(report, null, 1) + '\n', { contentType: 'application/json', cacheControl: MUTABLE });
