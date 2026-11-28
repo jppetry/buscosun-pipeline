@@ -19,6 +19,12 @@ Keine.
 | seed | `sea/v1/static/gauges.json` nicht im Seed | wird von sea neu geschrieben (Bootstrap von sea) |
 | citytemp | Producer läuft ohne `--publish` mit `--out=<baum>/citytemp/v1/latest.json`; Eingänge point, radar/img, ruc, obs aus der alten Linie (E-R2-4) | Muster W, kein Eingriff in buscosun-web |
 
+## Vorübergehend (bis zur Portierung des Eigentümers)
+
+| Pfad | Stand in R2 | Warum | Wirkung auf die App |
+|---|---|---|---|
+| `point/static/{hmodel,z0mod}/v1/**` | Seed-Stand `32dd53fa` | point schreibt die Dateien bei Laufwechseln neu; bis point portiert ist, hält R2 den Seed-Stand. `compare` meldet das als erwartet (`ownedBy` in `products/seed.json`), der Bootstrap von point frischt sie auf | keine, die App liest noch die alte Linie |
+
 ## Auch für die alte Linie
 
 Noch nichts.

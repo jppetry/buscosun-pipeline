@@ -77,18 +77,21 @@ async function compareSeed(sample) {
   const product = loadProduct('seed');
   let keys = Object.keys(m.files).sort();
   if (sample > 0) keys = keys.sort(() => Math.random() - 0.5).slice(0, sample);
-  const res = { checked: keys.length, ok: 0, r2Bad: [], drift: [] };
+  const res = { checked: keys.length, match: 0, r2Bad: [], drift: [], driftOwned: [] };
+  const owner = (p) => Object.entries(product.ownedBy ?? {}).find(([pre]) => p.startsWith(pre))?.[1];
   const { errors } = await r2.parallel(keys, 16, async (p) => {
     const branch = product.branches.glacier.some((g) => p.startsWith(g)) ? 'glacier' : 'main';
     const [nb, ob] = await Promise.all([cdn(p), fetchBuf(oldUrl(p, branch))]);
     if (!nb || sha(nb) !== m.files[p][0]) return res.r2Bad.push(p);
-    if (!ob || sha(ob) !== m.files[p][0]) res.drift.push(p); // old line changed a "static" file since the seed SHA
-    res.ok++;
+    // Old line changed the file since the seed SHA. For paths a cron product owns, that is expected
+    // until the product is ported (its bootstrap refreshes them); otherwise it is a real drift.
+    if (!ob || sha(ob) !== m.files[p][0]) { if (owner(p)) res.driftOwned.push(`${p} (${owner(p)})`); else res.drift.push(p); return; }
+    res.match++;
   });
   for (const e of errors) res.r2Bad.push(`${e.item} (${e.error.message})`);
-  log(`seed: ${res.checked} checked, ${res.r2Bad.length} wrong in R2, ${res.drift.length} changed in old line since seed`);
+  log(`seed: ${res.checked} checked, ${res.match} identical, ${res.r2Bad.length} wrong in R2, ${res.drift.length} changed in old line since seed, ${res.driftOwned.length} refreshed by their cron product (expected until ported)`);
   for (const p of [...res.r2Bad, ...res.drift].slice(0, 10)) log(`  ${p}`);
-  return { ok: res.r2Bad.length === 0 && res.drift.length === 0, ...res, r2Bad: res.r2Bad.slice(0, 50), drift: res.drift.slice(0, 50) };
+  return { ...res, ok: res.r2Bad.length === 0 && res.drift.length === 0, r2Bad: res.r2Bad.slice(0, 50), drift: res.drift.slice(0, 50), driftOwned: res.driftOwned.slice(0, 50) };
 }
 
 async function compareProduct(name) {

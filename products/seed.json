@@ -26,12 +26,23 @@
     "glacier/v1/snow/static/clim/",
     "glacier/v1/static/"
   ],
-  "exclude": ["sea/v1/static/gauges.json"],
-  "branches": { "main": "all prefixes except glacier/v1/static/", "glacier": ["glacier/v1/static/"] },
+  "exclude": [
+    "sea/v1/static/gauges.json"
+  ],
+  "branches": {
+    "main": "all prefixes except glacier/v1/static/",
+    "glacier": [
+      "glacier/v1/static/"
+    ]
+  },
   "pointers": [],
   "immutable": [
     "glacier/v1/static/*/**",
     "glacier/v1/snow/static/cells/*",
     "glacier/v1/snow/static/clim/*/**"
-  ]
+  ],
+  "ownedBy": {
+    "point/static/hmodel/v1/": "point",
+    "point/static/z0mod/v1/": "point"
+  }
 }
