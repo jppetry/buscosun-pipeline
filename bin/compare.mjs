@@ -201,6 +201,8 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     const why = allowed(label.split(' ')[0]);
     (why ? res.explained : res.differ).push(why ? `${label} (${why})` : `${label} — ${d}`);
   };
+  const binIn = product.compareBinInputs ? { ...product.compareBinInputs, re: new RegExp(product.compareBinInputs.re) } : null;
+  const binDeferred = [];
   const both = [];
   for (const p of Object.keys(old)) {
     if (skip.has(p)) continue;
@@ -221,6 +223,7 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
       if (!g) { const b = await r2Buf(p); g = b ? gitBlobSha(b) : null; }
       if (g === old[p]) { res.equal++; return; }
       if (immutable || !isDoc(p)) {
+        if (binIn && binIn.re.test(p)) { binDeferred.push(p); return; }
         const why = allowed(p);
         (why ? res.explained : res.differ).push(why ? `${p} (${why})` : `${p} (bytes differ${immutable ? ', path-unique' : ''})`);
         return;
@@ -235,6 +238,25 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     judge(p, o, n);
   });
   for (const e of errors) res.differ.push(`${e.item} (${e.error.message})`);
+  // `compareBinInputs` {re, doc, tier, field}: binary chunks (point cube) carry no inputs themselves; their run document
+  // does (per tier `net`: source files fetched / absent at run time). Other source holdings explain other bytes.
+  if (binDeferred.length) {
+    const groups = {};
+    for (const p of binDeferred) { const x = binIn.re.exec(p); (groups[`${x[1]}|${x[2]}`] ??= []).push(p); }
+    for (const [key, files] of Object.entries(groups)) {
+      const [run, tier] = key.split('|');
+      const docPath = binIn.doc.replace('$1', run);
+      const [ob, nb] = await Promise.all([oldBuf(docPath, branch), r2Buf(docPath)]);
+      const pick = (b) => { try { const d = JSON.parse(b); const t = (d.tiers ?? []).find((x) => x.id === tier); return t?.[binIn.field] ?? null; } catch { return null; } };
+      const norm = (net) => net && JSON.stringify(Object.fromEntries(Object.entries(net).map(([s, v]) => [s, { files: v.files, absent: v.absent }]).sort()));
+      const a = norm(ob && pick(ob)), b = norm(nb && pick(nb));
+      if (a && b && a !== b) {
+        const diffs = Object.keys(JSON.parse(a)).filter((s) => JSON.stringify(JSON.parse(a)[s]) !== JSON.stringify(JSON.parse(b)[s] ?? null)).map((s) => `${s} ${JSON.parse(a)[s].files}/${JSON.parse(a)[s].absent} vs ${JSON.parse(b)[s]?.files}/${JSON.parse(b)[s]?.absent}`);
+        const why = `inputs differ: source files/absent at run time — ${diffs.slice(0, 3).join('; ')}`;
+        res.explained.push(...files.map((p) => `${p} (${why})`));
+      } else for (const p of files) res.differ.push(`${p} (bytes differ, same source holdings)`);
+    }
+  }
   // paired runs: same relative file, other run name → equal bytes, or equal structure and values without clock keys
   const { errors: pe } = await r2.parallel(pairs, 8, async ([p, q]) => {
     res.checked++;
