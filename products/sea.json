@@ -3,7 +3,9 @@
   "note": "Pattern W. The sea-* producers run unchanged on the store materialised from R2 (sea manifest + seeded static catalogues); sea-publish.mjs is replaced by bin/publish.mjs with the same rules: copy filter *.tmp-<n>, a status.json change of updatedAt/job/textPass alone is no publish (SEA_STATUS_VOLATILE), together with real changes it is.",
   "oldWorkflow": "sea.yml",
   "cron": "4,19,34,49 * * * *",
-  "prefixes": ["sea/v1/"],
+  "prefixes": [
+    "sea/v1/"
+  ],
   "exclude": [
     "**/*.tmp-*",
     "sea/v1/static/areas.json",
@@ -17,7 +19,11 @@
     "sea/v1/static/watertemp.json",
     "sea/v1/static/wtemp-season.json"
   ],
-  "pointers": ["sea/v1/run/cwam/*/run.json", "sea/v1/static/gauges.json", "sea/v1/status.json"],
+  "pointers": [
+    "sea/v1/run/cwam/*/run.json",
+    "sea/v1/static/gauges.json",
+    "sea/v1/status.json"
+  ],
   "immutable": [
     "sea/v1/run/cwam/*/f/*.png",
     "sea/v1/run/cwam/*/c/*.png",
@@ -29,9 +35,19 @@
     "sea/v1/current/*/f/*.png",
     "sea/v1/current/*/uv/*.png"
   ],
-  "volatile": { "sea/v1/status.json": ["updatedAt", "job", "textPass"] },
+  "volatile": {
+    "sea/v1/status.json": [
+      "updatedAt",
+      "job",
+      "textPass"
+    ]
+  },
   "volatileAlone": true,
-  "compareIgnore": ["textPass", "job"],
+  "compareIgnore": [
+    "textPass",
+    "job",
+    "at"
+  ],
   "slackSec": 0,
   "inputs": {
     "point/": "old line (git, sparse) until point is ported",
