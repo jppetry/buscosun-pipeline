@@ -1,0 +1,12 @@
+{
+  "name": "radiosonde",
+  "note": "Pattern W. rs-mirror.mjs runs unchanged on the store materialised from R2 (tree/radiosonde/v1); rs-publish.mjs is replaced by bin/publish.mjs (same copy filter: no *.tmp files).",
+  "oldWorkflow": "radiosonde.yml",
+  "cron": "4,24,44 * * * *",
+  "prefixes": ["radiosonde/v1/"],
+  "exclude": ["**/*.tmp"],
+  "pointers": ["radiosonde/v1/state.json", "radiosonde/v1/index.json"],
+  "immutable": ["radiosonde/v1/20*/*.json"],
+  "slackSec": 0,
+  "inputs": {}
+}

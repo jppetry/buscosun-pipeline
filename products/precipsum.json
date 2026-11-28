@@ -1,0 +1,12 @@
+{
+  "name": "precipsum",
+  "note": "Pattern W. precipsum-derive.mjs runs unchanged on the store materialised from R2 (tree/precipsum/v1); precipsum-publish.mjs is replaced by bin/publish.mjs (same copy filter: no *.tmp files).",
+  "oldWorkflow": "precipsum.yml",
+  "cron": "42,57 * * * *",
+  "prefixes": ["precipsum/v1/"],
+  "exclude": ["**/*.tmp", "**/*.tmp-*"],
+  "pointers": ["precipsum/v1/latest.json"],
+  "immutable": ["precipsum/v1/20*-*/sum-*h.png"],
+  "slackSec": 0,
+  "inputs": {}
+}

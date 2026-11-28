@@ -59,7 +59,8 @@ export async function publish({ product: name, dir, keyPrefix = '', bootstrap = 
     policy(p); // throws early on an unknown extension
     const vk = volatileKeys(p);
     const sem = vk ? semanticSha(h.buf, vk) : null;
-    files[p] = sem ? [h.sha, h.size, sem] : [h.sha, h.size];
+    // [sha256, size, semantic sha | null, git blob sha1]; the git sha lets compare check against the old line's tree.
+    files[p] = [h.sha, h.size, sem ?? null, h.gitSha];
     bufs[p] = h.buf;
   }
   const base = force ? null : prev;

@@ -14,7 +14,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import * as r2 from '../lib/r2.mjs';
 import * as manifest from '../lib/manifest.mjs';
-import { loadProduct, MUTABLE } from '../lib/cachePolicy.mjs';
+import { gitBlobSha } from '../lib/manifest.mjs';
+import { loadProduct, MUTABLE, globRe } from '../lib/cachePolicy.mjs';
 import { headSha, OLD_REPO } from '../lib/oldline.mjs';
 
 const { values: a } = parseArgs({ options: { products: { type: 'string', default: 'seed' }, sample: { type: 'string', default: '0' }, 'no-status': { type: 'boolean', default: false }, 'key-prefix': { type: 'string', default: '' }, slots: { type: 'string', default: '3' } } });
@@ -51,7 +52,6 @@ function oldTree(prefixes, branch = 'main') {
   }
   return out;
 }
-const gitBlobSha = (buf) => createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
 
 /** Old-line key list under `prefixes` (tree only, blobless depth-1, no file contents). */
 function oldKeys(prefixes, branch = 'main') {
@@ -109,27 +109,121 @@ async function compareSeed(sample) {
   return { ...res, ok: res.r2Bad.length === 0 && res.drift.length === 0, r2Bad: res.r2Bad.slice(0, 50), drift: res.drift.slice(0, 50), driftOwned: res.driftOwned.slice(0, 50) };
 }
 
+// Generic product compare (every cron product).
+//   Paths are grouped into series: each path segment with ≥ 8 digits (run, day, slot) is the slot, the rest the series.
+//   - slots both lines hold: every path on both sides; path-unique files byte-equal (git blob sha1 from the old tree vs
+//     the R2 manifest — no download), fixed-path files by structure and values (JSON without clock keys) or sha
+//   - slots only one line holds, older/newer than everything the other line holds of that series: timing (the
+//     lines run minutes apart or retention ran at another moment) — reported, not a failure
+//   - slots only one line holds inside the other line's range, or fixed paths on one side only: missing → failure
+// `compareAllow` (glob → reason) in products/<p>.json turns a listed difference into an explained one (deviations.md).
+const DEFAULT_IGNORE = ['updatedAt', 'builtAt', 'generated', 'generatedAt', 'issuedAt', 'checkedAt', 'job', 'commit'];
+const seriesOf = (p) => {
+  const slot = [];
+  const series = p.split('/').map((s) => (/\d{8}/.test(s) ? (slot.push(s), '*') : s)).join('/');
+  return slot.length ? { series, slot: slot.join('/') } : null;
+};
+function strip(v, ignore) {
+  if (Array.isArray(v)) return v.map((x) => strip(x, ignore));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().filter((k) => !ignore.has(k)).map((k) => [k, strip(v[k], ignore)]));
+  return v;
+}
+function firstDiff(a, b, path = '') {
+  if (JSON.stringify(a) === JSON.stringify(b)) return null;
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = firstDiff(a[k], b[k], `${path}.${k}`); if (d) return d; }
+  }
+  return `${path || '.'}: ${JSON.stringify(a)?.slice(0, 60)} vs ${JSON.stringify(b)?.slice(0, 60)}`;
+}
+async function oldBuf(p, branch) { return fetchBuf(oldUrl(p, branch)); }
+async function r2Buf(p) { const o = await r2.get(KP + p); return o?.body ?? null; }
+
+export async function compareFiles(name, { product, m, old, branch = 'main', quiet = false }) {
+  const policy = (await import('../lib/cachePolicy.mjs')).policyFor(product);
+  const allow = Object.entries(product.compareAllow ?? {}).map(([g, why]) => [globRe(g), why]);
+  const allowed = (p) => allow.find(([re]) => re.test(p))?.[1];
+  const ignore = new Set([...(product.compareIgnore ?? []), ...DEFAULT_IGNORE]);
+  const res = { equal: 0, timingOnly: 0, explained: [], differ: [], missing: [], extra: [], rolled: { onlyOld: 0, onlyR2: 0 }, checked: 0 };
+  const r2Keys = Object.keys(m.files);
+  // Series bookkeeping
+  const ser = {};
+  for (const [side, keys] of [['old', Object.keys(old)], ['r2', r2Keys]]) for (const p of keys) {
+    const s = seriesOf(p);
+    if (s) ((ser[s.series] ??= { old: new Set(), r2: new Set() })[side]).add(s.slot);
+  }
+  const inRange = (p, otherSide) => {
+    const s = seriesOf(p); if (!s) return true;
+    const slots = [...(ser[s.series]?.[otherSide] ?? [])].sort();
+    if (!slots.length) return false;
+    if (ser[s.series][otherSide].has(s.slot)) return true;
+    return s.slot > slots[0] && s.slot < slots.at(-1);
+  };
+  const both = [];
+  for (const p of Object.keys(old)) {
+    if (m.files[p]) both.push(p);
+    else if (inRange(p, 'r2')) (allowed(p) ? res.explained.push(`${p} (only old: ${allowed(p)})`) : res.missing.push(p));
+    else res.rolled.onlyOld++;
+  }
+  for (const p of r2Keys) if (!old[p]) {
+    if (inRange(p, 'old')) (allowed(p) ? res.explained.push(`${p} (only R2: ${allowed(p)})`) : res.extra.push(p));
+    else res.rolled.onlyR2++;
+  }
+  const { errors } = await r2.parallel(both, 16, async (p) => {
+    res.checked++;
+    const e = m.files[p];
+    const immutable = policy(p).cacheControl !== MUTABLE;
+    let g = e[3];
+    if (immutable || !p.endsWith('.json')) {
+      if (!g) { const b = await r2Buf(p); g = b ? gitBlobSha(b) : null; }
+      if (g === old[p]) { res.equal++; return; }
+      if (immutable || !p.endsWith('.json')) {
+        const why = allowed(p);
+        (why ? res.explained : res.differ).push(why ? `${p} (${why})` : `${p} (bytes differ${immutable ? ', path-unique' : ''})`);
+        return;
+      }
+    }
+    if (g && g === old[p]) { res.equal++; return; }
+    const [ob, nb] = await Promise.all([oldBuf(p, branch), r2Buf(p)]);
+    if (!ob || !nb) { res.differ.push(`${p} (unreadable)`); return; }
+    if (gitBlobSha(nb) === old[p]) { res.equal++; return; }
+    let o, n;
+    try { o = JSON.parse(ob); n = JSON.parse(nb); } catch { res.differ.push(`${p} (not JSON, bytes differ)`); return; }
+    const d = firstDiff(strip(o, ignore), strip(n, ignore));
+    if (!d) { res.timingOnly++; return; }
+    const why = allowed(p);
+    (why ? res.explained : res.differ).push(why ? `${p} (${why})` : `${p} — ${d}`);
+  });
+  for (const e of errors) res.differ.push(`${e.item} (${e.error.message})`);
+  const ok = !res.missing.length && !res.extra.length && !res.differ.length;
+  if (!quiet) {
+    log(`${name}: ${res.checked} common · ${res.equal} byte-equal · ${res.timingOnly} equal except clock fields · ${res.explained.length} explained · ${res.differ.length} differ · ${res.missing.length} missing in R2 · ${res.extra.length} only in R2 · rolling-window edges: ${res.rolled.onlyOld} only old, ${res.rolled.onlyR2} only R2`);
+    for (const x of [...res.differ, ...res.missing.map((p) => `missing ${p}`), ...res.extra.map((p) => `extra ${p}`)].slice(0, 12)) log(`  ${x}`);
+  }
+  return { ok, ...res, differ: res.differ.slice(0, 50), missing: res.missing.slice(0, 50), extra: res.extra.slice(0, 50), explained: res.explained.slice(0, 50), nDiffer: res.differ.length, nMissing: res.missing.length, nExtra: res.extra.length, nExplained: res.explained.length };
+}
+
 async function compareProduct(name) {
   const product = loadProduct(name);
   const m = await manifest.load(name, KP);
   if (!m) return { ok: false, note: 'no manifest' };
-  const keys = oldKeys(product.prefixes);
-  const missing = keys.filter((k) => !m.files[k]);
-  const extra = Object.keys(m.files).filter((k) => !keys.includes(k));
+  const branch = product.branch ?? 'main';
+  const old = oldTree(product.prefixes, branch);
+  for (const ex of product.exclude ?? []) { const re = globRe(ex); for (const p of Object.keys(old)) if (re.test(p)) delete old[p]; }
+  const r = await compareFiles(name, { product, m, old, branch });
+  // Named schema comparers (e.g. citytemp) for files whose content is clock-dependent beyond single keys.
   const files = {};
-  let ok = missing.length === 0;
   for (const [p, mode] of Object.entries(product.compare ?? {})) {
-    const [ob, nb] = await Promise.all([fetchBuf(oldUrl(p)), cdn(p)]);
-    if (!ob || !nb) { files[p] = { ok: false, note: `${!ob ? 'missing in old line' : ''}${!nb ? ' missing in R2' : ''}` }; ok = false; continue; }
-    const allowed = (product.compareAllow ?? {})[p];
-    const r = mode === 'sha' ? { ok: sha(ob) === sha(nb), note: sha(ob) === sha(nb) ? 'identical' : `sha differs (${ob.length} vs ${nb.length} B)` } : COMPARERS[mode](ob, nb);
-    if (!r.ok && allowed) { r.ok = true; r.note += ` · allowed: ${allowed}`; }
-    files[p] = r;
-    if (!r.ok) ok = false;
-    log(`${name}: ${p} ${r.ok ? 'ok' : 'DIFF'} — ${r.note}`);
+    if (mode === 'sha') continue;
+    const [ob, nb] = await Promise.all([fetchBuf(oldUrl(p, branch)), cdn(p)]);
+    if (!ob || !nb) { files[p] = { ok: false, note: `${!ob ? 'missing in old line' : ''}${!nb ? ' missing in R2' : ''}` }; continue; }
+    const x = COMPARERS[mode](ob, nb);
+    files[p] = x;
+    log(`${name}: ${p} ${x.ok ? 'ok' : 'DIFF'} — ${x.note}`);
+    // The schema comparer is the authority for this file: drop a generic "differs" for it.
+    const i = r.differ.findIndex((d) => d.startsWith(`${p} `)); if (i >= 0 && x.ok) { r.differ.splice(i, 1); r.nDiffer--; r.timingOnly++; }
   }
-  log(`${name}: old line ${keys.length} keys, ${missing.length} missing in R2, ${extra.length} only in R2 · manifest updated ${m.updated}`);
-  return { ok, oldKeys: keys.length, missing, extra, manifestUpdated: m.updated, run: m.run, files };
+  const ok = r.nMissing === 0 && r.nExtra === 0 && r.nDiffer === 0 && Object.values(files).every((f) => f.ok);
+  return { ...r, ok, manifestUpdated: m.updated, run: m.run, files };
 }
 
 // radar: byte equality of path-unique products for the newest N slots both lines hold. R2 bytes via S3 GET,

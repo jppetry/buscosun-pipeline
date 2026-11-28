@@ -1,0 +1,126 @@
+# radiosonde — R2 line (pattern W). Same producer, same cron minutes as the old line's radiosonde.yml. The store
+# (radiosonde/v1) comes from R2 instead of the Git checkout; rs-mirror.mjs runs unchanged on it; bin/publish.mjs
+# replaces rs-publish.mjs (soundings → state.json → index.json → manifest → deletes of the previous run).
+# Producer ref: main, as the old line (RS_PRODUCER_REF defaults to main there) — pattern W needs no switch.
+#
+# Switch: cron only with repo variable RADIOSONDE_R2=1. Dispatch (default dry) and pushes to r2-dry/radiosonde run
+# a dry run under _dry/ that is compared with the old line and then deleted.
+name: radiosonde
+
+on:
+  schedule:
+    - cron: '4,24,44 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: Dry run under _dry/ (compared, then deleted)
+        type: boolean
+        default: true
+  push:
+    branches: ['r2-dry/radiosonde']
+
+concurrency:
+  group: r2-radiosonde-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  radiosonde:
+    if: github.event_name != 'schedule' || vars.RADIOSONDE_R2 == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+      METER_LOG: ${{ runner.temp }}/meter.log
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Checkout producer (buscosun-web)
+        id: web
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: main
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts/radiosonde
+            scripts/lib
+            src/atmosphere/rsContract.ts
+            src/atmosphere/tempBufr.ts
+            package.json
+
+      - name: Producer present?
+        id: app
+        run: |
+          cd "$RUNNER_TEMP/app"
+          for f in scripts/radiosonde/rs-mirror.mjs src/atmosphere/rsContract.ts src/atmosphere/tempBufr.ts; do
+            if [ ! -f "$f" ]; then echo "producer missing ($f) — end without error"; echo "ready=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          done
+          echo "ready=1" >> "$GITHUB_OUTPUT"
+
+      - name: Dry run — bootstrap _dry/ from the old line
+        if: steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
+        run: node pipeline/bin/bootstrap.mjs --product radiosonde --key-prefix _dry/ --work "$RUNNER_TEMP/boot"
+
+      - name: Store from R2
+        if: steps.app.outputs.ready == '1'
+        run: |
+          node pipeline/bin/materialize.mjs --product radiosonde --dir tree --key-prefix "$KEY_PREFIX"
+          mkdir -p tree/radiosonde/v1
+
+      - name: Mirror (producer unchanged)
+        id: mirror
+        if: steps.app.outputs.ready == '1'
+        env:
+          LOG_KEY: ${{ secrets.LOG_KEY }}
+          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs
+        run: |
+          cd "$RUNNER_TEMP/app"
+          node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label radiosonde --log-out "$RUNNER_TEMP/producer.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs \
+            scripts/radiosonde/rs-mirror.mjs --store="$GITHUB_WORKSPACE/tree/radiosonde/v1"
+
+      - name: Encrypted producer log
+        if: always() && steps.app.outputs.ready == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-radiosonde-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Publish to R2
+        if: steps.app.outputs.ready == '1' && steps.mirror.outcome == 'success'
+        env:
+          WEB_SHA: ${{ steps.web.outputs.sha }}
+          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs
+        run: |
+          node pipeline/bin/publish.mjs --product radiosonde --dir tree --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" --inputs "{\"web\":\"$WEB_SHA\"}"
+
+      - name: Run status
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == ''
+        env:
+          JOB_OUTCOME: ${{ job.status }}
+        run: node pipeline/bin/cron-status.mjs radiosonde
+
+      - name: Dry run — compare with the old line, then delete _dry/
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
+        run: |
+          rc=0
+          node pipeline/bin/compare.mjs --products radiosonde --key-prefix _dry/ || rc=$?
+          node pipeline/bin/drop.mjs --product radiosonde --key-prefix _dry/
+          exit $rc
