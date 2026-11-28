@@ -15,5 +15,8 @@
     "fetchedAt",
     "via"
   ],
-  "compareNote": "fetchedAt and via (\"obs/v1 latest <builtAt>\") carry the moment of the read; the lines read seconds apart"
+  "compareNote": "fetchedAt and via (\"obs/v1 latest <builtAt>\") carry the moment of the read; the lines read seconds apart",
+  "compareAllow": {
+    "glacier/v1/stn/h/*.json": "stations mapped from obs/v1 (at:/de:/ch: ids): each line reads its own obs/v1/latest, which differ by seconds of poll timing (seen: 4 of 352 stations, newest value one slot apart); Tirol/Bozen/IMIS values equal"
+  }
 }
