@@ -306,6 +306,7 @@ async function compareObs() {
 const report = { schema: 1, checkedAt: new Date().toISOString(), oldLine: SHAS, products: {} };
 for (const p of a.products.split(',').filter(Boolean)) report.products[p] = p === 'seed' ? await compareSeed(Number(a.sample)) : p === 'radar' ? await compareRadar(Number(a.slots)) : p === 'obs' ? await compareObs() : await compareProduct(p);
 report.ok = Object.values(report.products).every((r) => r.ok);
-if (!a['no-status'] && !KP) await r2.put('_status/compare.json', JSON.stringify(report, null, 1) + '\n', { contentType: 'application/json', cacheControl: MUTABLE });
+// Dry runs keep their report under the scratch prefix (drop removes manifest keys only), so a red dry run can be read back.
+if (!a['no-status']) await r2.put(KP ? `${KP}_status/compare-${a.products.replace(/,/g, '+')}.json` : '_status/compare.json',JSON.stringify(report, null, 1) + '\n', { contentType: 'application/json', cacheControl: MUTABLE });
 log(`${report.ok ? 'OK' : 'DIFFERENCES'} · Class A ${r2.stats.classA}, Class B ${r2.stats.classB}`);
 process.exit(report.ok ? 0 : 1);
