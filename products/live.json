@@ -8,6 +8,9 @@
     "glacier/v1/static/",
     "precipsum/v1/",
     "radiosonde/v1/",
-    "glacier/v1/"
+    "glacier/v1/",
+    "sea/v1/",
+    "atmo/v1/",
+    "road/fc/v1/"
   ]
 }
