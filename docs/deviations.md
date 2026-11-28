@@ -59,7 +59,7 @@ In `compare` freigegeben über `volatile` in `products/<p>.json`.
 
 | Pfad | Stand in R2 | Warum | Wirkung auf die App |
 |---|---|---|---|
-| `point/static/{hmodel,z0mod}/v1/**` | Seed-Stand `32dd53fa` | point schreibt die Dateien bei Laufwechseln neu; bis point portiert ist, hält R2 den Seed-Stand. `compare` meldet das als erwartet (`ownedBy` in `products/seed.json`), der Bootstrap von point frischt sie auf | keine, die App liest noch die alte Linie |
+| `point/static/{hmodel,z0mod}/v1/**` | **erledigt 28.11. 16:31:** point ist live und schreibt sie selbst (Bootstrap aus der alten Linie, danach eigener Neubau) | Der Seed listet sie weiter (`ownedBy` point); `materialize --skip-owned` und `bin/inputs.mjs` nehmen sie nur aus dem point-Manifest | keine |
 
 ## Auch für die alte Linie
 
