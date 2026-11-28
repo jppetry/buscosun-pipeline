@@ -162,8 +162,7 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
   // between the lines. Pair them by rank (newest ↔ newest) and compare the files inside by structure and values.
   const skip = new Set();
   const pairs = [];
-  if (product.compareRunPairs) {
-    const { dir, re } = product.compareRunPairs;
+  for (const { dir, re } of [product.compareRunPairs ?? []].flat()) {
     const runRe = new RegExp(re);
     const runOf = (p) => (p.startsWith(`${dir}/`) ? p.slice(dir.length + 1).split('/')[0] : null);
     const runsOf = (keys) => [...new Set(keys.map(runOf).filter((r) => r && runRe.test(r)))].sort().reverse();
@@ -181,8 +180,20 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     }
     res.rolled.onlyOld += oRuns.slice(n).length;
     res.rolled.onlyR2 += nRuns.slice(n).length;
-    res.runPairs = oRuns.slice(0, n).map((o, i) => `${o}↔${nRuns[i]}`);
+    (res.runPairs ??= []).push(...oRuns.slice(0, n).map((o, i) => `${dir}/${o}↔${nRuns[i]}`));
   }
+  // `compareInputs` [dotted paths]: where a document names the inputs it was computed from (e.g. road-fc `engine.runs`),
+  // other inputs explain other values (one line read a newer slot); only equal inputs with other values are a difference.
+  const inputsOf = (doc) => (product.compareInputs ?? []).map((k) => JSON.stringify(k.split('.').reduce((v, s) => v?.[s], doc)));
+  const judge = (label, o, n) => {
+    const d = firstDiff(strip(o, ignore), strip(n, ignore));
+    if (!d) { res.timingOnly++; return; }
+    const io = inputsOf(o), inn = inputsOf(n);
+    const k = io.findIndex((x, i) => x !== inn[i] && x !== undefined);
+    if (k >= 0) { res.explained.push(`${label} (inputs differ: ${product.compareInputs[k]} ${io[k]?.slice(0, 50)} vs ${inn[k]?.slice(0, 50)})`); return; }
+    const why = allowed(label.split(' ')[0]);
+    (why ? res.explained : res.differ).push(why ? `${label} (${why})` : `${label} — ${d}`);
+  };
   const both = [];
   for (const p of Object.keys(old)) {
     if (skip.has(p)) continue;
@@ -214,10 +225,7 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     if (gitBlobSha(nb) === old[p]) { res.equal++; return; }
     let o, n;
     try { o = JSON.parse(ob); n = JSON.parse(nb); } catch { res.differ.push(`${p} (not JSON, bytes differ)`); return; }
-    const d = firstDiff(strip(o, ignore), strip(n, ignore));
-    if (!d) { res.timingOnly++; return; }
-    const why = allowed(p);
-    (why ? res.explained : res.differ).push(why ? `${p} (${why})` : `${p} — ${d}`);
+    judge(p, o, n);
   });
   for (const e of errors) res.differ.push(`${e.item} (${e.error.message})`);
   // paired runs: same relative file, other run name → equal bytes, or equal structure and values without clock keys
@@ -230,10 +238,7 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     if (gitBlobSha(nb) === old[p]) { res.equal++; return; }
     let o, n;
     try { o = JSON.parse(ob); n = JSON.parse(nb); } catch { res.differ.push(`${q} ↔ ${p} (not JSON, bytes differ)`); return; }
-    const d = firstDiff(strip(o, ignore), strip(n, ignore));
-    if (!d) { res.timingOnly++; return; }
-    const why = allowed(q);
-    (why ? res.explained : res.differ).push(why ? `${q} (${why})` : `${q} ↔ ${p} — ${d}`);
+    judge(`${q} ↔ ${p}`, o, n);
   });
   for (const e of pe) res.differ.push(`${e.item[1]} (${e.error.message})`);
   const ok = !res.missing.length && !res.extra.length && !res.differ.length;

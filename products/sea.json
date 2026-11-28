@@ -46,11 +46,29 @@
   "compareIgnore": [
     "textPass",
     "job",
-    "at"
+    "at",
+    "buildS",
+    "computedAt",
+    "path",
+    "stamp"
   ],
   "slackSec": 0,
   "inputs": {
     "point/": "old line (git, sparse) until point is ported",
     "point/index.json, index.json, runs/ (raw)": "old line until point/build are live (lib/data-base.mjs)"
-  }
+  },
+  "compareRunPairs": [
+    {
+      "dir": "sea/v1/dmi",
+      "re": "^\\d{12}\\.json$"
+    },
+    {
+      "dir": "sea/v1/wtemp",
+      "re": "^\\d{12}\\.json$"
+    },
+    {
+      "dir": "sea/v1/lakes",
+      "re": "^wt-\\d{12}\\.json$"
+    }
+  ]
 }
