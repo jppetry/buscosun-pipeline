@@ -102,12 +102,26 @@ jobs:
         if: steps.app.outputs.ready == '1'
         run: npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund bz2@1 jsfive@0.4
 
+      # Producer output stays out of the public log (bin/quiet.mjs): summary only; full log encrypted
+      # with secrets.LOG_KEY as a 7-day artifact, or discarded if LOG_KEY is not set.
       - name: Compute (producer unchanged, without --publish)
         if: steps.app.outputs.ready == '1'
+        env:
+          LOG_KEY: ${{ secrets.LOG_KEY }}
         run: |
           cd "$RUNNER_TEMP/app"
-          node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs \
+          node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label citytemp --log-out "$RUNNER_TEMP/producer.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs \
             scripts/citytemp/city-temps.mjs --data="$GITHUB_WORKSPACE/data" --out="$GITHUB_WORKSPACE/data/citytemp/v1/latest.json"
+
+      - name: Encrypted producer log
+        if: always() && steps.app.outputs.ready == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-citytemp-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Publish to R2
         if: steps.app.outputs.ready == '1'

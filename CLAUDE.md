@@ -23,7 +23,9 @@ Project constitution: `C:\dev\buscosun-web\CLAUDE.md` (language rules, naming ru
    secret `WEB_READ_TOKEN` if set, else anonymous). No other way of reading buscosun-web.
 4. **This repo is public.** Never commit `.env` or any secret. No `set -x`. Never log
    tokens, credentialed URLs, signed URLs or producer source code. Secrets only via
-   `${{ secrets.* }}`/env, masked.
+   `${{ secrets.* }}`/env, masked. Producer output never reaches the public Actions log: run
+   producers through `bin/quiet.mjs` (summary only; full log encrypted with `LOG_KEY`).
+   `docs/inventory.md` and `docs/design.md` are local only (gitignored), never commit them.
 5. **Reuse, never fork.** Producers and decoders come from buscosun-web as they are; no
    algorithm logic is copied or re-implemented here. Only the publish step differs.
 6. **Respect source caps.** Running both lines doubles calls to every source; crons run on

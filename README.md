@@ -24,6 +24,7 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
 - `bin/publish.mjs` — data → pointers → manifest → deletes of the previous run; skips unchanged files
 - `bin/seed.mjs`, `bin/bootstrap.mjs` — seed stage 1 / stage 2; `bin/materialize.mjs`; `bin/drop.mjs` (`_dry/`, `_test/` only)
 - `bin/compare.mjs` — R2 (via CDN) ↔ old line; writes `_status/compare.json`
+- `bin/quiet.mjs` — runs a producer with summary-only output; full log AES-256-GCM-encrypted with secret `LOG_KEY` (artifact, 7 days); `bin/decrypt-log.mjs` decrypts it locally
 - `.github/actions/checkout-web` — the only way buscosun-web is read
 
 ## Local
