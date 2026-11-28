@@ -1,5 +1,5 @@
-# sea — R2 line (pattern W). Same producers (main, as the old line clones main), same steps and cron minutes as the old
-# line's sea.yml. The store (sea/v1) comes from R2: the sea manifest plus the seeded static catalogues; bin/publish.mjs
+# sea — R2 line (pattern W). Same producers (main, as the old line clones main), same steps as the old line's sea.yml;
+# cron 2 min after the old line's (DMI answers 429 to the second caller in the same minute, deviations.md). The store (sea/v1) comes from R2: the sea manifest plus the seeded static catalogues; bin/publish.mjs
 # replaces sea-publish.mjs with its rules (products/sea.json). The cube (point/) still comes from the old line until
 # point is ported; HTTP cross-reads go to R2 where the input is live (lib/data-base.mjs).
 #
@@ -9,7 +9,7 @@ name: sea
 
 on:
   schedule:
-    - cron: '4,19,34,49 * * * *'
+    - cron: '6,21,36,51 * * * *'   # old line :04/19/34/49 + 2 min while both lines ask DMI (deviations.md)
   workflow_dispatch:
     inputs:
       dry:
@@ -204,6 +204,11 @@ jobs:
         id: dmi
         if: steps.app.outputs.ready == '1'
         continue-on-error: true
+        env:
+          RETRY_429_HOSTS: '^opendataapi\.dmi\.dk$'
+          RETRY_429_TRIES: '3'
+          RETRY_429_DEFAULT_SEC: '10'
+          RETRY_429_MAX_SEC: '30'
         run: |
           cd "$RUNNER_TEMP/app"
           if [ ! -f scripts/sea/sea-dmi.mjs ]; then echo "dmi: step skipped"; exit 0; fi

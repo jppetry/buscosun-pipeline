@@ -2,7 +2,7 @@
   "name": "sea",
   "note": "Pattern W. The sea-* producers run unchanged on the store materialised from R2 (sea manifest + seeded static catalogues); sea-publish.mjs is replaced by bin/publish.mjs with the same rules: copy filter *.tmp-<n>, a status.json change of updatedAt/job/textPass alone is no publish (SEA_STATUS_VOLATILE), together with real changes it is.",
   "oldWorkflow": "sea.yml",
-  "cron": "4,19,34,49 * * * *",
+  "cron": "6,21,36,51 * * * *",
   "prefixes": [
     "sea/v1/"
   ],
