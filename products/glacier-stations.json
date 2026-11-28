@@ -10,5 +10,8 @@
     "glacier/v1/stn/map/*.json"
   ],
   "pointers": [],
-  "slackSec": 0
+  "slackSec": 0,
+  "compareIgnore": [
+    "fetchedAt"
+  ]
 }

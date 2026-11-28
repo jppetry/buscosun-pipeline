@@ -15,6 +15,10 @@
     "updatedAt",
     "at",
     "lastRunAt",
-    "ranAt"
-  ]
+    "ranAt",
+    "fetchedAt"
+  ],
+  "compareAllow": {
+    "glacier/v1/status.json": "per-line source notes carry the moment of the read (e.g. obs/v1 latest builtAt, fetchedAt) — the lines read seconds apart (timing)"
+  }
 }

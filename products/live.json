@@ -7,6 +7,7 @@
     "citytemp/v1/",
     "glacier/v1/static/",
     "precipsum/v1/",
-    "radiosonde/v1/"
+    "radiosonde/v1/",
+    "glacier/v1/"
   ]
 }
