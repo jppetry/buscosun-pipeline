@@ -102,7 +102,7 @@ jobs:
         with:
           repository: jppetry/buscosun-data
           ref: main
-          path: cube
+          path: oldcube
           fetch-depth: 1
           filter: blob:none
           persist-credentials: false
@@ -110,6 +110,10 @@ jobs:
             point
             ruc
           sparse-checkout-cone-mode: true
+
+      - name: Cube from R2 where live (bin/inputs.mjs), else the old-line checkout
+        if: steps.app.outputs.ready == '1'
+        run: node pipeline/bin/inputs.mjs --dir cube --old oldcube --prefixes point/,ruc/ --out "$RUNNER_TEMP/cube-inputs.json"
 
       - name: Kill switch
         id: kill

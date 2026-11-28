@@ -142,12 +142,17 @@ jobs:
         with:
           repository: jppetry/buscosun-data
           ref: main
-          path: cube
+          path: oldcube
           fetch-depth: 1
           filter: blob:none
           persist-credentials: false
           sparse-checkout: point
           sparse-checkout-cone-mode: true
+
+      - name: Cube from R2 where live (bin/inputs.mjs), else the old-line checkout
+        if: steps.due.outputs.run != '' || steps.wdue.outputs.t1 != '' || steps.ldue.outputs.due == '1'
+        continue-on-error: true
+        run: node pipeline/bin/inputs.mjs --dir cube --old oldcube --prefixes point/ --out "$RUNNER_TEMP/cube-inputs.json"
 
       - name: Field run
         id: field
