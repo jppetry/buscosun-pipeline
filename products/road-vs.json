@@ -1,6 +1,6 @@
 {
   "name": "road-vs",
-  "note": "Pattern W with a local remote: build-forcing.mjs --publish and run-vs.mjs --publish run unchanged against a throw-away Git remote that holds the R2 state (bin/local-remote.mjs); the pushed tree goes to R2. shadow/ is kept like the old line (no retention intent in the producer; input of the residual table). Run files (<run>/c, <run>/s) are mutable: a later run of the same model run rewrites them with newer measurements (seen in the dry run).",
+  "note": "Pattern W with a local remote: build-forcing.mjs --publish and run-vs.mjs --publish run unchanged against a throw-away Git remote that holds the R2 state (bin/local-remote.mjs); the pushed tree goes to R2. shadow/ is kept like the old line (no retention intent in the producer; input of the residual table). Run files (<run>/c, <run>/s, shadow/<run>, forcing/<run>) are mutable: a later run of the same model run rewrites them with newer measurements (seen in the dry run).",
   "oldWorkflow": "road-vs.yml",
   "cron": "25 1,4,7,10,13,16,19,22 * * *",
   "prefixes": [
@@ -17,10 +17,7 @@
     "road/vs/v1/state.json.gz",
     "road/vs/v1/index.json"
   ],
-  "immutable": [
-    "road/vs/v1/forcing/20*.json.gz",
-    "road/vs/v1/shadow/*.jsonl.gz"
-  ],
+  "immutable": [],
   "slackSec": 0,
   "inputs": {
     "road/fc/v1/": "R2 once road-fc is live, else the old line (bin/inputs.mjs)",
