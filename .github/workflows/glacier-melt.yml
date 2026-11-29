@@ -96,7 +96,7 @@ jobs:
         if: steps.app.outputs.ready == '1'
         run: node pipeline/bin/glacier-view.mjs --data gl/data --view view --key-prefix "$KEY_PREFIX" --etags "$RUNNER_TEMP/etags.json"
 
-      - name: Cube (point/ + ruc/ from the old line until point and ruc are ported)
+      - name: Cube (point/ + ruc/ + obs/v1/ + obs/v1m/ of the old line, used where the product is not live on R2)
         if: steps.app.outputs.ready == '1'
         uses: actions/checkout@v4
         with:
@@ -109,11 +109,13 @@ jobs:
           sparse-checkout: |
             point
             ruc
+            obs/v1
+            obs/v1m
           sparse-checkout-cone-mode: true
 
       - name: Cube from R2 where live (bin/inputs.mjs), else the old-line checkout
         if: steps.app.outputs.ready == '1'
-        run: node pipeline/bin/inputs.mjs --dir cube --old oldcube --prefixes point/,ruc/ --out "$RUNNER_TEMP/cube-inputs.json"
+        run: node pipeline/bin/inputs.mjs --dir cube --old oldcube --prefixes point/,ruc/,obs/v1/,obs/v1m/ --out "$RUNNER_TEMP/cube-inputs.json"
 
       - name: Kill switch
         id: kill
@@ -133,6 +135,10 @@ jobs:
           GLACIER_SNOWPACK_PAIRS: 'on'
           GLACIER_SNOWPACK_SPREAD: scenarios
           GLACIER_COLUMN: shadow
+          # old line 14400e86 (29.11., GW3): member elevation check and measurements in shadow; obs/v1 + obs/v1m join the cube
+          GLACIER_MEMBER_ELEV: 'check'
+          GLACIER_OBS: 'shadow'
+          INPUT_LOG: ${{ runner.temp }}/inputs.log
         run: |
           PRELOAD="--import=$GITHUB_WORKSPACE/pipeline/lib/fetch-meter.mjs --import=$GITHUB_WORKSPACE/pipeline/lib/data-base.mjs"
           cd "$RUNNER_TEMP/app"
@@ -158,6 +164,17 @@ jobs:
           node pipeline/bin/glacier-publish-r2.mjs --line "$LINE" --app "$RUNNER_TEMP/app" --data gl/data --src out \
             --index-patch patch/index-patch.json --status-patch patch/status-patch.json \
             --key-prefix "$KEY_PREFIX" --etags "$RUNNER_TEMP/etags.json" --run "$GITHUB_RUN_ID"
+
+      # Run-time inputs: the cross-reads the melt run took from R2 (INPUT_LOG, lib/data-base.mjs) against the old line's
+      # bytes of the same paths, recorded per run in _pipeline/ledger/glacier-melt.json — `compare` explains other melt
+      # values with them (compareRunLedger). Point cube holdings per tier come from the point ledger. Never fails the job.
+      - name: Inputs against the old line (ledger)
+        if: steps.run.outputs.wrote != '' && steps.run.outputs.wrote != '0'
+        continue-on-error: true
+        run: |
+          RUN=$(find out -path '*melt/wx/*' -name '[0-9]*.json' -printf '%f\n' 2>/dev/null | grep -E '^[0-9]{10}\.json$' | sort | tail -1 | cut -c1-10)
+          node pipeline/bin/input-check.mjs --ledger glacier-melt --run "$RUN" --log "$RUNNER_TEMP/inputs.log" --key-prefix "$KEY_PREFIX" \
+            --cube cube --old-cube oldcube --cube-prefixes point/,ruc/,obs/v1/,obs/v1m/
 
       - name: Save glacier tree (only after a publish — otherwise the restored cache is still current)
         if: env.KEY_PREFIX == '' && !cancelled() && steps.run.outputs.wrote != '' && steps.run.outputs.wrote != '0'
