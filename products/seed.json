@@ -43,6 +43,8 @@
   ],
   "ownedBy": {
     "point/static/hmodel/v1/": "point",
-    "point/static/z0mod/v1/": "point"
+    "point/static/z0mod/v1/": "point",
+    "road/v1/static/corridors.json": "radar",
+    "road/v1/static/segments.json": "radar"
   }
 }
