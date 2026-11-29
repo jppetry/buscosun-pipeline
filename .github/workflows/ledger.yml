@@ -1,0 +1,36 @@
+# ledger — hourly record of the point source holdings of both lines (bin/point-ledger.mjs → _pipeline/ledger/point.json,
+# _status/point-sources.json). The producers prune point runs (t1 after 9 h, t2/t3 after 24 h) while their readers keep
+# results 72 h (glacier melt); the ledger lets `compare` name the upstream holdings later. Red when R2 lost source files
+# the old line had (new loss only). Reads the old line anonymously; 1 Class A write + 1 status write per run.
+name: ledger
+
+on:
+  schedule:
+    - cron: '25 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ledger
+  cancel-in-progress: false
+
+jobs:
+  point:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node bin/point-ledger.mjs

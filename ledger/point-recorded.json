@@ -1,0 +1,37 @@
+{
+  "note": "Source holdings of point runs measured before _pipeline/ledger/point.json existed (29.11.). Merged into the ledger by bin/point-ledger.mjs when the run has no entry of its own; compare uses them like ledger signatures. Only what was measured — no signatures.",
+  "runs": {
+    "2026112815": {
+      "t1": {
+        "verdict": "r2-lost",
+        "lost": ["icon_d2 60 files not yet found by R2"],
+        "more": ["icon_ch1_eps 295→308 files"],
+        "evidence": "deviations.md point, 28.11.: R2 discover 95 s instead of 135 s (cube step 60–80 s earlier than the old line; since 29.11. not before cron + 270 s)"
+      }
+    },
+    "2026112821": {
+      "t1": {
+        "verdict": "r2-lost",
+        "lost": ["claef dropped (2 instead of 33 files)"],
+        "more": [],
+        "evidence": "deviations.md point, 28.11.: one GeoSphere 30-s timeout, the producer's source budget (45 s) dropped C-LAEF; _status/point-t1.json job 46197970908: geosphere 61 requests (healthy 90), 1 error"
+      }
+    },
+    "2026112906": {
+      "t1": {
+        "verdict": "r2-more",
+        "lost": [],
+        "more": ["icon_ch1_eps 351→353 files"],
+        "evidence": "compare --full 29.11. 12:19Z: point/2026112906/run.json .tiers.0.net.icon_ch1_eps.files 351 vs 353 (first difference only)"
+      }
+    },
+    "2026112909": {
+      "t1": {
+        "verdict": "r2-more",
+        "lost": [],
+        "more": ["icon_d2 absent 160→100"],
+        "evidence": "compare --full 29.11. 12:19Z: point/2026112909/run.json .tiers.0.net.icon_d2.absent 160 vs 100 (first difference only)"
+      }
+    }
+  }
+}
