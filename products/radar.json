@@ -2,9 +2,20 @@
   "name": "radar",
   "note": "Pattern S. radar-mirror.mjs (buscosun-web feat/r2-publish, PUBLISH_TARGET=r2) calls bin/r2-publish-cmd.mjs per slot. Includes road/v1 and lightning.",
   "oldWorkflow": "radar.yml",
-  "prefixes": ["radar/", "road/v1/"],
-  "exclude": ["**/*.tmp-*", "**/*.tmp-*/**"],
-  "pointers": ["radar/img/v1/*/*/meta.json", "road/v1/state.json", "radar/status.json", "road/v1/status.json"],
+  "prefixes": [
+    "radar/",
+    "road/v1/"
+  ],
+  "exclude": [
+    "**/*.tmp-*",
+    "**/*.tmp-*/**"
+  ],
+  "pointers": [
+    "radar/img/v1/*/*/meta.json",
+    "road/v1/state.json",
+    "radar/status.json",
+    "road/v1/status.json"
+  ],
   "immutable": [
     "radar/rv/composite_rv_*.tar",
     "radar/konrad3d/KONRAD3D_*.xml",
@@ -15,12 +26,58 @@
     "road/v1/h24/*/*.json"
   ],
   "volatile": {
-    "radar/status.json": ["updatedAt"],
-    "road/v1/status.json": ["updatedAt"]
+    "radar/status.json": [
+      "updatedAt"
+    ],
+    "road/v1/status.json": [
+      "updatedAt"
+    ]
   },
   "slackSec": 300,
   "inputs": {
     "road/fc/v1": "old line until road-fc is ported (refreshed at most every 120 s)",
     "index.json, runs/": "old line until build is ported (refreshed at most every 120 s)"
-  }
+  },
+  "compareIgnore": [
+    "fetchedAtMs",
+    "made",
+    "createdAt",
+    "ageMin"
+  ],
+  "compareInputs": [
+    "inputs"
+  ],
+  "compareAllow": {
+    "radar/status.json": "job telemetry (e.g. lightning.failed = failed polls since the job started); the two mirror jobs started at other times. The app does not read radar/status.json (deviations.md, radar row)",
+    "road/v1/status.json": "telemetry of the newest hz slot (counts, balance) for the external watch; the app does not read it (roadClient.ts). The hz slot documents themselves are compared with their inputs"
+  },
+  "compareRelabel": {
+    "dir": "radar/img/v1/inca",
+    "re": "^radar/img/v1/inca(?:-5m)?/(\\d{8}T\\d{4})/",
+    "stepMin": 15
+  },
+  "compareAllowFields": {
+    "road/v1/obs/*.json": {
+      "fields": [
+        "o"
+      ],
+      "why": "the road observation check (rule `cube`) compares each station with the point cube's T2m at its place; the lines' cubes differ where their t1 source holdings differed (point/<run>/run.json tiers[].net), so other stations get the marker / quarantine entry. The document names no cube run"
+    },
+    "road/v1/quarantine/*.json": {
+      "fields": [
+        "entries"
+      ],
+      "why": "the road observation check (rule `cube`) compares each station with the point cube's T2m at its place; the lines' cubes differ where their t1 source holdings differed (point/<run>/run.json tiers[].net), so other stations get the marker / quarantine entry. The document names no cube run"
+    }
+  },
+  "compareUpstream": [
+    {
+      "key": "hz.slot",
+      "doc": "road/v1/hz/$v.json",
+      "sig": [
+        "inputs"
+      ],
+      "only": "^road/v1/state\\.json$"
+    }
+  ]
 }

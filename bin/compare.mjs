@@ -150,6 +150,9 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
   const policy = (await import('../lib/cachePolicy.mjs')).policyFor(product);
   const allow = Object.entries(product.compareAllow ?? {}).map(([g, why]) => [globRe(g), why]);
   const allowed = (p) => allow.find(([re]) => re.test(p))?.[1];
+  // `compareAllowFields` {glob: {fields: [...], why}}: these keys (anywhere in the document) may differ for the stated reason;
+  // the document is explained only if it is equal without them — any other difference still counts.
+  const allowF = Object.entries(product.compareAllowFields ?? {}).map(([g, x]) => [globRe(g), new Set(x.fields), x.why]);
   const ignore = new Set([...(product.compareIgnore ?? []), ...DEFAULT_IGNORE]);
   const res = { equal: 0, timingOnly: 0, explained: [], differ: [], missing: [], extra: [], rolled: { onlyOld: 0, onlyR2: 0 }, checked: 0 };
   const r2Keys = Object.keys(m.files);
@@ -205,9 +208,10 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
   // id; the same id can hold other contents in the two lines (point: other source holdings). The upstream run document's
   // source signature (`sources` + per tier `net` files/absent) decides: different upstream inputs explain other values.
   const upCache = {};
-  const upSig = async (docPath) => (upCache[docPath] ??= (async () => {
+  // `sig` [dotted keys]: compare these keys of the upstream document instead of the point signature (e.g. road hz `inputs`).
+  const upSig = async (docPath, sigKeys = null) => (upCache[`${docPath}|${sigKeys}`] ??= (async () => {
     const [ob, nb] = await Promise.all([oldBuf(docPath, 'main').catch(() => null), fetchBuf(r2.publicUrl(KP + docPath)).catch(() => null)]);
-    const sig = (b) => { try { const d = JSON.parse(b); return JSON.stringify({ s: d.sources, t: (d.tiers ?? []).map((t) => [t.id, Object.fromEntries(Object.entries(t.net ?? {}).map(([k, v]) => [k, [v.files, v.absent]]))]) }); } catch { return null; } };
+    const sig = (b) => { try { const d = JSON.parse(b); if (sigKeys) return JSON.stringify(sigKeys.map((k) => k.split('.').reduce((v, x) => v?.[x], d))); return JSON.stringify({ s: d.sources, t: (d.tiers ?? []).map((t) => [t.id, Object.fromEntries(Object.entries(t.net ?? {}).map(([k, v]) => [k, [v.files, v.absent]]))]) }); } catch { return null; } };
     return [ob && sig(ob), nb && sig(nb)];
   })());
   const judge = async (label, o, n) => {
@@ -220,8 +224,13 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
       if (u.only && !new RegExp(u.only).test(label.split(' ')[0])) continue;
       const v = u.key.split('.').reduce((x, s) => x?.[s], o);
       if (!v) continue;
-      const [a, b] = await upSig(u.doc.replace('$v', v));
+      const [a, b] = await upSig(u.doc.replace('$v', v), u.sig ?? null);
       if (a && b && a !== b) { res.explained.push(`${label} (upstream ${u.doc.replace('$v', v)} differs between the lines: other source holdings)`); return; }
+    }
+    const af = allowF.find(([re]) => re.test(label.split(' ')[0]));
+    if (af) {
+      const ign2 = new Set([...ignore, ...af[1]]);
+      if (!firstDiff(strip(o, ign2, !!product.compareUnordered), strip(n, ign2, !!product.compareUnordered))) { res.explained.push(`${label} (${[...af[1]].join(', ')}: ${af[2]})`); return; }
     }
     const why = allowed(label.split(' ')[0]);
     (why ? res.explained : res.differ).push(why ? `${label} (${why})` : `${label} — ${d}`);
@@ -295,6 +304,30 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     await judge(`${q} ↔ ${p}`, o, n);
   });
   for (const e of pe) res.differ.push(`${e.item[1]} (${e.error.message})`);
+  // `compareRelabel` {dir, re, stepMin}: a nowcast slot whose frames equal the previous slot's frames AT THE SAME LEADS
+  // (git sha, no download) carries the previous run under a new stamp (INCA: the grid endpoint lags /metadata). Where only
+  // the OLD line did that, R2's other bytes and missing frames are the correct ones → explained; where R2 did, or both, or
+  // neither, the difference stays. Frames that are all one sha (dry) prove nothing.
+  if (product.compareRelabel) {
+    const rl = product.compareRelabel, re = new RegExp(rl.re);
+    const prev = (st) => new Date(Date.UTC(+st.slice(0, 4), +st.slice(4, 6) - 1, +st.slice(6, 8), +st.slice(9, 11), +st.slice(11, 13)) - rl.stepMin * 60_000).toISOString().replace(/[-:]/g, '').slice(0, 13);
+    const keysOld = Object.keys(old), keysR2 = Object.keys(m.files);
+    const memo = {};
+    const relabelled = (side, st) => (memo[`${side}|${st}`] ??= (() => {
+      const sha = side === 'old' ? (k) => old[k] : (k) => m.files[k]?.[3];
+      const dir = `${rl.dir}/${st}/`, pdir = `${rl.dir}/${prev(st)}/`;
+      const frames = (side === 'old' ? keysOld : keysR2).filter((k) => k.startsWith(dir) && /\/f\d{3}\.png$/.test(k)).sort().slice(0, 4);
+      if (!frames.length || new Set(frames.map(sha)).size < 2) return false;
+      return frames.every((f) => { const a = sha(f), b = sha(pdir + f.slice(dir.length)); return a && b && a === b; });
+    })());
+    const judgeRel = (entry) => { const x = re.exec(entry); return x && relabelled('old', x[1]) && !relabelled('r2', x[1]) ? x[1] : null; };
+    const keep = [];
+    for (const e of res.differ) { const st = judgeRel(e); if (st) res.explained.push(`${e} (old line relabelled the run before ${st}; R2 refused it, INCA_CHECK_REFTIME)`); else keep.push(e); }
+    res.differ = keep;
+    const keepM = [];
+    for (const e of res.missing) { const st = judgeRel(e); if (st) res.explained.push(`${e} (only old: frame of the relabelled run before ${st})`); else keepM.push(e); }
+    res.missing = keepM;
+  }
   const ok = !res.missing.length && !res.extra.length && !res.differ.length;
   if (!quiet) {
     log(`${name}: ${res.checked} common · ${res.equal} byte-equal · ${res.timingOnly} equal except clock fields · ${res.explained.length} explained · ${res.differ.length} differ · ${res.missing.length} missing in R2 · ${res.extra.length} only in R2 · rolling-window edges: ${res.rolled.onlyOld} only old, ${res.rolled.onlyR2} only R2`);

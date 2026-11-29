@@ -30,11 +30,21 @@
     "runs.0.obsSlot",
     "runs.0.engine.obsSlot",
     "engine.fusionRun",
-    "engine.points"
+    "engine.points",
+    "ruc"
   ],
   "compareAllow": {
     "road/vs/v1/state.json.gz": "assimilates the GMA measurements up to engine.obsSlot; R2 road/v1 is about one slot fresher than the old line at the same cron minute (run files show the slots, e.g. 2611281630 vs 2611281615) — state, shadow pairs and the coupled count follow the newer measurements",
     "road/vs/v1/shadow/*.jsonl.gz": "assimilates the GMA measurements up to engine.obsSlot; R2 road/v1 is about one slot fresher than the old line at the same cron minute (run files show the slots, e.g. 2611281630 vs 2611281615) — state, shadow pairs and the coupled count follow the newer measurements",
     "road/vs/v1/index.json": "assimilates the GMA measurements up to engine.obsSlot; R2 road/v1 is about one slot fresher than the old line at the same cron minute (run files show the slots, e.g. 2611281630 vs 2611281615) — state, shadow pairs and the coupled count follow the newer measurements"
+  },
+  "compareAllowFields": {
+    "road/vs/v1/forcing/index.json": {
+      "fields": [
+        "bytes",
+        "ruc"
+      ],
+      "why": "the index names each forcing document's RUC run (`ruc`) and bytes; a document built after the next RUC run was out has the newer one (compareInputs `ruc` on the document itself)"
+    }
   }
 }
