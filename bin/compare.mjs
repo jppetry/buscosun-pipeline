@@ -565,7 +565,7 @@ async function compareFull() {
   // A path no product and no seed covers is a new output of the old line that the R2 line does not produce (e.g. obs/v1m,
   // buscosun-data 1cf9f11): an error of its own, by directory, in the report and as an annotation — never just a count.
   const unownedDirs = {};
-  for (const x of out.unowned) { const d = x.split('/').slice(0, 3).join('/'); unownedDirs[d] = (unownedDirs[d] ?? 0) + 1; }
+  for (const x of out.unowned) { const d = x.split('/').slice(0, -1).slice(0, 3).join('/') || x; unownedDirs[d] = (unownedDirs[d] ?? 0) + 1; }
   out.unownedDirs = unownedDirs;
   out.unownedOk = out.unowned.length === 0;
   out.unowned = out.unowned.slice(0, 200);
