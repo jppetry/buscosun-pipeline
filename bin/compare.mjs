@@ -19,7 +19,7 @@ import { gitBlobSha } from '../lib/manifest.mjs';
 import { loadProduct, MUTABLE, globRe } from '../lib/cachePolicy.mjs';
 import { headSha, OLD_REPO } from '../lib/oldline.mjs';
 
-const { values: a } = parseArgs({ options: { products: { type: 'string', default: 'seed' }, sample: { type: 'string', default: '0' }, 'no-status': { type: 'boolean', default: false }, 'key-prefix': { type: 'string', default: '' }, slots: { type: 'string', default: '3' }, full: { type: 'boolean', default: false } } });
+const { values: a } = parseArgs({ options: { products: { type: 'string', default: 'seed' }, sample: { type: 'string', default: '0' }, 'no-status': { type: 'boolean', default: false }, 'key-prefix': { type: 'string', default: '' }, slots: { type: 'string', default: '3' }, full: { type: 'boolean', default: false }, dump: { type: 'string', default: '' } } });
 const KP = a['key-prefix'];
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const log = (m) => console.log(`[compare] ${m}`);
@@ -299,7 +299,7 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     log(`${name}: ${res.checked} common · ${res.equal} byte-equal · ${res.timingOnly} equal except clock fields · ${res.explained.length} explained · ${res.differ.length} differ · ${res.missing.length} missing in R2 · ${res.extra.length} only in R2 · rolling-window edges: ${res.rolled.onlyOld} only old, ${res.rolled.onlyR2} only R2`);
     for (const x of [...res.differ, ...res.missing.map((p) => `missing ${p}`), ...res.extra.map((p) => `extra ${p}`)].slice(0, 12)) log(`  ${x}`);
   }
-  return { ok, ...res, differ: res.differ.slice(0, 50), missing: res.missing.slice(0, 50), extra: res.extra.slice(0, 50), explained: res.explained.slice(0, 50), nDiffer: res.differ.length, nMissing: res.missing.length, nExtra: res.extra.length, nExplained: res.explained.length };
+  return { ok, ...res, differ: a.dump ? res.differ : res.differ.slice(0, 50), missing: a.dump ? res.missing : res.missing.slice(0, 50), extra: res.extra.slice(0, 50), explained: a.dump ? res.explained : res.explained.slice(0, 50), nDiffer: res.differ.length, nMissing: res.missing.length, nExtra: res.extra.length, nExplained: res.explained.length };
 }
 
 async function compareProduct(name) {
@@ -459,6 +459,7 @@ async function compareFull() {
     } else r = await compareFiles(product.name, { product, m, old, branch, quiet: true });
     const rolledOld = r.rolled?.onlyOld ?? 0;
     out.products[product.name] = { old: n, equal: r.equal, timingOnly: r.timingOnly, explained: r.nExplained, differ: r.nDiffer, missing: r.nMissing, rolledOld, samples: { differ: (r.differ ?? []).slice(0, 10), missing: (r.missing ?? []).slice(0, 10), explained: (r.explained ?? []).slice(0, 5) } };
+    if (a.dump) dumpAll[product.name] = { differ: r.differ ?? [], missing: r.missing ?? [], explained: r.explained ?? [] };
     out.totals.old += n; out.totals.equal += r.equal; out.totals.timingOnly += r.timingOnly; out.totals.explained += r.nExplained;
     out.totals.differ += r.nDiffer; out.totals.missing += r.nMissing; out.totals.rolled += rolledOld;
     log(`full ${product.name}: ${n} old · ${r.equal} byte-equal · ${r.timingOnly} equal except clock fields · ${r.nExplained} explained · ${r.nDiffer} differ · ${r.nMissing} missing · ${rolledOld} outside R2's window (timing)`);
@@ -472,10 +473,12 @@ async function compareFull() {
   return out;
 }
 
+const dumpAll = {};
 const report = { schema: 1, checkedAt: new Date().toISOString(), oldLine: SHAS, products: {} };
 if (a.full) a.products = 'full';
 for (const p of a.products.split(',').filter(Boolean)) report.products[p] = p === 'full' ? await compareFull() :p === 'seed' ? await compareSeed(Number(a.sample)) : p === 'radar' ? await compareRadar(Number(a.slots)) : p === 'obs' ? await compareObs() : await compareProduct(p);
 report.ok = Object.values(report.products).every((r) => r.ok);
+if (a.dump) (await import('node:fs')).writeFileSync(a.dump, JSON.stringify(dumpAll, null, 1));
 // Dry runs keep their report under the scratch prefix (drop removes manifest keys only), so a red dry run can be read back.
 if (!a['no-status']) await r2.put(KP ? `${KP}_status/compare-${a.products.replace(/,/g, '+')}.json` : '_status/compare.json',JSON.stringify(report, null, 1) + '\n', { contentType: 'application/json', cacheControl: MUTABLE });
 log(`${report.ok ? 'OK' : 'DIFFERENCES'} · Class A ${r2.stats.classA}, Class B ${r2.stats.classB}`);

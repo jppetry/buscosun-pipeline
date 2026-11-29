@@ -100,6 +100,9 @@ jobs:
           R2_INPUT_REFRESH_DIR: ${{ github.workspace }}/inputs
           INCA_CHECK_SEC: ${{ vars.RADAR_R2_INCA_CHECK_SEC || '45' }}
           GEOSPHERE_INCA_WINDOW_MIN: ${{ vars.RADAR_R2_INCA_WINDOW_MIN || '28' }}
+          # The grid endpoint serves a new INCA run seconds after /metadata names it: refuse a file of the previous run and ask
+          # the grid again (feat/r2-publish radar-mirror/radar-derive, deviations.md). The old line has the same race.
+          INCA_CHECK_REFTIME: ${{ vars.RADAR_R2_INCA_CHECK_REFTIME || '1' }}
           GEOSPHERE_MAX_PER_H: ${{ vars.RADAR_R2_GEOSPHERE_MAX_PER_H || '40' }}
           METER_LOG: ${{ runner.temp }}/meter.log
           NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs
