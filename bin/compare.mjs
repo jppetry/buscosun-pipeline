@@ -217,6 +217,7 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     const k = io.findIndex((x, i) => x !== inn[i] && x !== undefined);
     if (k >= 0) { res.explained.push(`${label} (inputs differ: ${product.compareInputs[k]} ${io[k]?.slice(0, 50)} vs ${inn[k]?.slice(0, 50)})`); return; }
     for (const u of product.compareUpstream ?? []) {
+      if (u.only && !new RegExp(u.only).test(label.split(' ')[0])) continue;
       const v = u.key.split('.').reduce((x, s) => x?.[s], o);
       if (!v) continue;
       const [a, b] = await upSig(u.doc.replace('$v', v));
@@ -394,7 +395,9 @@ async function compareObs() {
     const f = n.stations[id];
     if (!f || !e.t || f.t !== e.t) continue;
     same++;
-    if (JSON.stringify(e.v) === JSON.stringify(f.v)) equal++; else if (diff.length < 10) diff.push(id);
+    // value equality: the key order of `v` follows the order the sources answered in (not a value)
+    const canon = (v) => JSON.stringify(v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v);
+    if (canon(e.v) === canon(f.v)) equal++; else if (diff.length < 10) diff.push(id);
   }
   out.latest = { ok: same > 0 && equal === same, stationsOld: Object.keys(o.stations).length, stationsR2: Object.keys(n.stations).length, sameStamp: same, equal, diff, builtAt: [o.builtAt, n.builtAt] };
   if (!out.latest.ok) ok = false;

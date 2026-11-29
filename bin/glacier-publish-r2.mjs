@@ -18,6 +18,7 @@ import { parseArgs } from 'node:util';
 import * as r2 from '../lib/r2.mjs';
 import { loadProduct, MUTABLE } from '../lib/cachePolicy.mjs';
 import { publish } from './publish.mjs';
+import { load as loadManifest, save as saveManifest, gitBlobSha } from '../lib/manifest.mjs';
 
 const { values: a } = parseArgs({ options: {
   line: { type: 'string' }, app: { type: 'string' }, data: { type: 'string' }, src: { type: 'string' },
@@ -78,6 +79,7 @@ function retention(tree) {
   return n;
 }
 
+const written = [];
 for (let attempt = 1; attempt <= 6; attempt++) {
   const { res, repo, work } = runPublisher();
   if (res.unchanged) { log(`${a.line}: publisher found nothing new`); rmSync(work, { recursive: true, force: true }); process.exit(0); }
@@ -93,6 +95,7 @@ for (let attempt = 1; attempt <= 6; attempt++) {
     try {
       etags[p] = await r2.put(KP + p, next, { contentType: 'application/json', cacheControl: MUTABLE, ...cond });
       writeFileSync(join(data, p), next);
+      written.push([p, next]);
       log(`${p}: written (${cond.ifMatch ? 'If-Match' : 'If-None-Match'})`);
     } catch (e) {
       if (e.status !== 412) throw e;
@@ -104,6 +107,17 @@ for (let attempt = 1; attempt <= 6; attempt++) {
   }
   rmSync(work, { recursive: true, force: true });
   if (a.etags) writeFileSync(a.etags, JSON.stringify(etags));
+  // The glacier-shared manifest names the bytes R2 holds for the shared pointers (compare, integrity); the lines write
+  // the pointers themselves, so the writer updates the two entries (last writer wins, like the pointers).
+  if (written.length) {
+    const sm = await loadManifest('glacier-shared', KP);
+    if (sm) {
+      for (const [p, buf] of written) sm.files[p] = [r2.sha256(buf), buf.length, null, gitBlobSha(buf)];
+      sm.updated = new Date().toISOString();
+      await saveManifest(sm, KP);
+    }
+    written.length = 0;
+  }
   if (!conflict) { log(`${a.line}: published · Class A ${r2.stats.classA}, Class B ${r2.stats.classB}`); process.exit(0); }
   await new Promise((r) => setTimeout(r, 2000 * attempt));
 }

@@ -40,7 +40,8 @@
     "durationMs",
     "ms",
     "updatedAtMs",
-    "bytes"
+    "bytes",
+    "ageH"
   ],
   "slackSec": 0,
   "inputs": {
@@ -57,5 +58,12 @@
   },
   "compareInputs": [
     "sources"
+  ],
+  "compareUpstream": [
+    {
+      "key": "run",
+      "doc": "point/$v/run.json",
+      "only": "^point/\\d{10}/run\\.json$"
+    }
   ]
 }

@@ -76,5 +76,19 @@
     "sea/v1/wtemp/*.json": "DMI EDR answers 429 (Server is busy) when both lines ask in the same minute; sea-dmi.mjs retries 3x and names the spot in failed (next run asks again). Seen 28.11.: R2 got 10×429 in 2 of 7 runs, the old line got its values",
     "sea/v1/dmi/*.json": "DMI EDR answers 429 (Server is busy) when both lines ask in the same minute; sea-dmi.mjs retries 3x and names the spot in failed (next run asks again). Seen 28.11.: R2 got 10×429 in 2 of 7 runs, the old line got its values",
     "sea/v1/status.json": "DMI EDR answers 429 (Server is busy) when both lines ask in the same minute; sea-dmi.mjs retries 3x and names the spot in failed (next run asks again). Seen 28.11.: R2 got 10×429 in 2 of 7 runs, the old line got its values"
-  }
+  },
+  "compareUpstream": [
+    {
+      "key": "wind.runs.t1",
+      "doc": "point/$v/run.json"
+    },
+    {
+      "key": "wind.runs.t2",
+      "doc": "point/$v/run.json"
+    },
+    {
+      "key": "wind.runs.t3",
+      "doc": "point/$v/run.json"
+    }
+  ]
 }

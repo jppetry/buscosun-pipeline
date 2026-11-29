@@ -37,7 +37,11 @@
   "compareAllow": {
     "glacier/v1/melt/20*.json": "E-R2-3: older than 72 h only in the old line (R2 keeps the intended 72 h)",
     "glacier/v1/melt/wx/20*.json": "E-R2-3 (see melt)",
-    "glacier/v1/melt/wx/20*/*.json": "E-R2-3 (see melt)"
+    "glacier/v1/melt/wx/20*/*.json": "E-R2-3 (see melt)",
+    "glacier/v1/melt/state.json": "carried state: each run continues the previous run's state; runs whose point cube had other source holdings (compareUpstream) leave ±0.1-level offsets in the carried values that fade over the 14-day window",
+    "glacier/v1/snowpack/state.json": "carried state: each run continues the previous run's state; runs whose point cube had other source holdings (compareUpstream) leave ±0.1-level offsets in the carried values that fade over the 14-day window",
+    "glacier/v1/melt/wx/phase.json": "carried state: each run continues the previous run's state; runs whose point cube had other source holdings (compareUpstream) leave ±0.1-level offsets in the carried values that fade over the 14-day window",
+    "glacier/v1/snowpack/pairs/20*.json": "carried state: each run continues the previous run's state; runs whose point cube had other source holdings (compareUpstream) leave ±0.1-level offsets in the carried values that fade over the 14-day window"
   },
   "inputs": {
     "point/, ruc/": "old line (git, sparse) until point and ruc are ported",
@@ -45,5 +49,19 @@
   },
   "compareIgnore": [
     "runAt"
+  ],
+  "compareUpstream": [
+    {
+      "key": "cube.t1",
+      "doc": "point/$v/run.json"
+    },
+    {
+      "key": "cube.t2",
+      "doc": "point/$v/run.json"
+    },
+    {
+      "key": "cube.t3",
+      "doc": "point/$v/run.json"
+    }
   ]
 }
