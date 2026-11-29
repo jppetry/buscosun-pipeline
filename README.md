@@ -23,7 +23,16 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
 - `lib/oldline.mjs` — anonymous, read-only sparse fetch of buscosun-data at a fixed SHA
 - `bin/publish.mjs` — data → pointers → manifest → deletes of the previous run; skips unchanged files
 - `bin/seed.mjs`, `bin/bootstrap.mjs` — seed stage 1 / stage 2; `bin/materialize.mjs`; `bin/drop.mjs` (`_dry/`, `_test/` only)
-- `bin/compare.mjs` — R2 (via CDN) ↔ old line; writes `_status/compare.json`
+- `bin/compare.mjs` — R2 (via CDN) ↔ old line; writes `_status/compare.json`. Daily `--full` (compare.yml): a path no
+  product owns is an error of its own (`unowned`, annotation per directory)
+- `lib/ledger.mjs`, `bin/point-ledger.mjs` — hourly (ledger.yml) source holdings of every point run and tier of both
+  lines in `_pipeline/ledger/point.json` (the producers prune t1 after 9 h); `_status/point-sources.json` = last 24 h,
+  red when R2 lost source files. `ledger/point-recorded.json` = holdings measured before the ledger existed
+- `bin/input-check.mjs` — after a glacier melt run: its HTTP cross-reads (`INPUT_LOG`, `lib/data-base.mjs`) and its cube
+  against the old line → `_pipeline/ledger/glacier-melt.json`; `compare` explains other melt values with it
+- `bin/drift.mjs`, `lib/drift.mjs` — daily (drift.yml): buscosun-data `.github/workflows/*.yml` and buscosun-web
+  `scripts/**/workflow-*.yml` against `ledger/drift-baseline.json` (hashes per file and step); new/changed steps →
+  `_status/drift.json` ok:false, red. After porting: `node bin/drift.mjs --data <old checkout> --web <web checkout> --write`
 - `bin/quiet.mjs` — runs a producer with summary-only output; full log AES-256-GCM-encrypted with secret `LOG_KEY` (artifact, 7 days); `bin/decrypt-log.mjs` decrypts it locally
 - `.github/actions/checkout-web` — the only way buscosun-web is read
 
