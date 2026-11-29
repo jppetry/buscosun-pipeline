@@ -34,18 +34,23 @@
       }
     ]
   },
-  "compareAllow": {
+  "compareAllowAbsent": {
     "glacier/v1/melt/20*.json": "E-R2-3: older than 72 h only in the old line (R2 keeps the intended 72 h)",
-    "glacier/v1/melt/wx/20*.json": "E-R2-3 (see melt)",
-    "glacier/v1/melt/wx/20*/*.json": "E-R2-3 (see melt)",
+    "glacier/v1/melt/wx/20*.json": "E-R2-3: older than 72 h only in the old line (R2 keeps the intended 72 h)",
+    "glacier/v1/melt/wx/20*/*.json": "E-R2-3: older than 72 h only in the old line (R2 keeps the intended 72 h)"
+  },
+  "compareAllow": {
     "glacier/v1/melt/state.json": "carried state: each run continues the previous run's state; runs whose point cube had other source holdings (compareUpstream) leave ±0.1-level offsets in the carried values that fade over the 14-day window",
     "glacier/v1/snowpack/state.json": "carried state: each run continues the previous run's state; runs whose point cube had other source holdings (compareUpstream) leave ±0.1-level offsets in the carried values that fade over the 14-day window",
     "glacier/v1/melt/wx/phase.json": "carried state: each run continues the previous run's state; runs whose point cube had other source holdings (compareUpstream) leave ±0.1-level offsets in the carried values that fade over the 14-day window",
-    "glacier/v1/snowpack/pairs/20*.json": "carried state: each run continues the previous run's state; runs whose point cube had other source holdings (compareUpstream) leave ±0.1-level offsets in the carried values that fade over the 14-day window"
+    "glacier/v1/snowpack/pairs/20*.json": "carried state: each run continues the previous run's state; runs whose point cube had other source holdings (compareUpstream) leave ±0.1-level offsets in the carried values that fade over the 14-day window",
+    "glacier/v1/melt/20*.json": "carried state: each run continues the previous run's state (melt/state.json, snowpack/state.json, `state.source: carried`); once one run had other inputs, every later run starts from other carried values — the offsets fade over the 14-day window",
+    "glacier/v1/snowpack/20*.json": "carried state: each run continues the previous run's state (melt/state.json, snowpack/state.json, `state.source: carried`); once one run had other inputs, every later run starts from other carried values — the offsets fade over the 14-day window"
   },
   "inputs": {
-    "point/, ruc/": "old line (git, sparse) until point and ruc are ported",
-    "atmo/v1 (column, raw)": "old line until atmo is live (lib/data-base.mjs)"
+    "point/, ruc/, obs/v1/, obs/v1m/ (cube)": "R2 where the product is live, else the old line's checkout (bin/inputs.mjs); obs/v1 + obs/v1m since old line 14400e86 (29.11., GLACIER_OBS=shadow)",
+    "atmo/v1 (column, raw)": "HTTP cross-read, R2 once atmo is live (lib/data-base.mjs)",
+    "run-time check": "bin/input-check.mjs: HTTP cross-reads (INPUT_LOG) and the cube against the old line, per run in _pipeline/ledger/glacier-melt.json"
   },
   "compareIgnore": [
     "runAt"
@@ -53,15 +58,35 @@
   "compareUpstream": [
     {
       "key": "cube.t1",
-      "doc": "point/$v/run.json"
+      "doc": "point/$v/run.json",
+      "tier": "t1",
+      "via": {
+        "re": "^glacier/v1/melt/wx/(\\d{10})/",
+        "doc": "glacier/v1/melt/wx/$1.json"
+      }
     },
     {
       "key": "cube.t2",
-      "doc": "point/$v/run.json"
+      "doc": "point/$v/run.json",
+      "tier": "t2",
+      "via": {
+        "re": "^glacier/v1/melt/wx/(\\d{10})/",
+        "doc": "glacier/v1/melt/wx/$1.json"
+      }
     },
     {
       "key": "cube.t3",
-      "doc": "point/$v/run.json"
+      "doc": "point/$v/run.json",
+      "tier": "t3",
+      "via": {
+        "re": "^glacier/v1/melt/wx/(\\d{10})/",
+        "doc": "glacier/v1/melt/wx/$1.json"
+      }
     }
-  ]
+  ],
+  "compareRunLedger": {
+    "re": "^glacier/v1/melt/wx/(\\d{10})(?:\\.json$|/)",
+    "ledger": "glacier-melt",
+    "note": "HTTP cross-reads of the R2 melt job (lib/data-base.mjs INPUT_LOG) against the old line at run time (bin/input-check.mjs)"
+  }
 }

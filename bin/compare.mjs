@@ -18,6 +18,12 @@ import * as manifest from '../lib/manifest.mjs';
 import { gitBlobSha } from '../lib/manifest.mjs';
 import { loadProduct, MUTABLE, globRe } from '../lib/cachePolicy.mjs';
 import { headSha, OLD_REPO } from '../lib/oldline.mjs';
+import { loadLedger, tierSig, holdingsVerdict, entryVerdict } from '../lib/ledger.mjs';
+
+// Ledgers (lib/ledger.mjs) keep what the producers prune before compare runs: point holdings per run and tier, the
+// run-time inputs of glacier melt. Loaded once per name; a missing or unreadable ledger is empty.
+const ledgers = {};
+const ledger = (name) => (ledgers[name] ??= loadLedger(name).then((x) => x.doc).catch(() => ({ runs: {} })));
 
 const { values: a } = parseArgs({ options: { products: { type: 'string', default: 'seed' }, sample: { type: 'string', default: '0' }, 'no-status': { type: 'boolean', default: false }, 'key-prefix': { type: 'string', default: '' }, slots: { type: 'string', default: '3' }, full: { type: 'boolean', default: false }, dump: { type: 'string', default: '' } } });
 const KP = a['key-prefix'];
@@ -150,6 +156,9 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
   const policy = (await import('../lib/cachePolicy.mjs')).policyFor(product);
   const allow = Object.entries(product.compareAllow ?? {}).map(([g, why]) => [globRe(g), why]);
   const allowed = (p) => allow.find(([re]) => re.test(p))?.[1];
+  // `compareAllowAbsent` (glob → reason): explains a path held by ONE line only (retention, E-R2-3) — never other contents.
+  const allowAbs = Object.entries(product.compareAllowAbsent ?? {}).map(([g, why]) => [globRe(g), why]);
+  const allowedAbsent = (p) => allowAbs.find(([re]) => re.test(p))?.[1] ?? allowed(p);
   // `compareAllowFields` {glob: {fields: [...], why}}: these keys (anywhere in the document) may differ for the stated reason;
   // the document is explained only if it is equal without them — any other difference still counts.
   const allowF = Object.entries(product.compareAllowFields ?? {}).map(([g, x]) => [globRe(g), new Set(x.fields), x.why]);
@@ -214,18 +223,67 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     const sig = (b) => { try { const d = JSON.parse(b); if (sigKeys) return JSON.stringify(sigKeys.map((k) => k.split('.').reduce((v, x) => v?.[x], d))); return JSON.stringify({ s: d.sources, t: (d.tiers ?? []).map((t) => [t.id, Object.fromEntries(Object.entries(t.net ?? {}).map(([k, v]) => [k, [v.files, v.absent]]))]) }); } catch { return null; } };
     return [ob && sig(ob), nb && sig(nb)];
   })());
+  // `tier` (point run documents): the holdings of THAT tier decide — from both live documents, else from the point ledger
+  // (the producer keeps t1 9 h, its readers 72 h). Returns a holdings verdict or null (not known).
+  const tierHoldings = (docPath, run, tier) => (upCache[`${docPath}|tier|${tier}`] ??= (async () => {
+    const [ob, nb] = await Promise.all([oldBuf(docPath, 'main').catch(() => null), fetchBuf(r2.publicUrl(KP + docPath)).catch(() => null)]);
+    const sig = (b) => { try { return tierSig(JSON.parse(b), tier); } catch { return null; } };
+    const a = ob && sig(ob), b = nb && sig(nb);
+    if (a && b) return holdingsVerdict(a, b);
+    const e = (await ledger('point')).runs?.[run]?.[tier];
+    const v = e ? entryVerdict(e) : null;
+    return v && ['same', 'r2-more', 'r2-lost'].includes(v.verdict) ? { ...v, from: 'ledger' } : null;
+  })());
+  // `via` {re, doc}: documents without the key (glacier melt wx/<run>/<region>.json) take it from their run document.
+  const viaDocs = {};
+  const keyOf = async (u, label, o) => {
+    const own = u.key.split('.').reduce((x, s) => x?.[s], o);
+    if (own || !u.via) return own;
+    const x = new RegExp(u.via.re).exec(label.split(' ')[0]);
+    if (!x) return undefined;
+    const p = u.via.doc.replace('$1', x[1]);
+    const d = await (viaDocs[p] ??= oldBuf(p, branch).then((b) => (b ? JSON.parse(b) : null)).catch(() => null));
+    return u.key.split('.').reduce((y, s) => y?.[s], d);
+  };
+  const runLedgerRe = product.compareRunLedger ? new RegExp(product.compareRunLedger.re) : null;
+  const holdRe = product.compareHoldings ? new RegExp(product.compareHoldings) : null;
   const judge = async (label, o, n) => {
     const d = firstDiff(strip(o, ignore, !!product.compareUnordered), strip(n, ignore, !!product.compareUnordered));
     if (!d) { res.timingOnly++; return; }
+    // `compareHoldings` (point run.json): the documents state their own holdings per tier. R2 with fewer files or a
+    // dropped source is a loss of the R2 line (red); R2 with more files (later at the source) explains the difference.
+    if (holdRe && holdRe.test(label.split(' ')[0])) {
+      const tiers = [...new Set([...(o.tiers ?? []), ...(n.tiers ?? [])].map((t) => t.id))];
+      const vs = tiers.map((t) => [t, holdingsVerdict(tierSig(o, t), tierSig(n, t))]);
+      const lost = vs.filter(([, v]) => v.verdict === 'r2-lost' || v.verdict === 'old-only');
+      if (lost.length) { res.differ.push(`${label} — R2 lost source files: ${lost.map(([t, v]) => `${t} ${v.lost.join(', ') || 'tier missing in R2'}`).join('; ')}`); return; }
+      const more = vs.filter(([, v]) => v.verdict === 'r2-more');
+      if (more.length) { res.explained.push(`${label} (other source holdings, R2 not fewer: ${more.map(([t, v]) => `${t} ${v.more.slice(0, 2).join(', ')}`).join('; ')})`); return; }
+    }
     const io = inputsOf(o), inn = inputsOf(n);
     const k = io.findIndex((x, i) => x !== inn[i] && x !== undefined);
     if (k >= 0) { res.explained.push(`${label} (inputs differ: ${product.compareInputs[k]} ${io[k]?.slice(0, 50)} vs ${inn[k]?.slice(0, 50)})`); return; }
     for (const u of product.compareUpstream ?? []) {
       if (u.only && !new RegExp(u.only).test(label.split(' ')[0])) continue;
-      const v = u.key.split('.').reduce((x, s) => x?.[s], o);
+      const v = await keyOf(u, label, o);
       if (!v) continue;
-      const [a, b] = await upSig(u.doc.replace('$v', v), u.sig ?? null);
-      if (a && b && a !== b) { res.explained.push(`${label} (upstream ${u.doc.replace('$v', v)} differs between the lines: other source holdings)`); return; }
+      const docPath = u.doc.replace('$v', v);
+      if (u.tier) {
+        const h = await tierHoldings(docPath, v, u.tier);
+        if (h && h.verdict !== 'same') { res.explained.push(`${label} (upstream ${docPath} ${u.tier}: other source holdings${h.from ? ' (ledger)' : ''} — ${h.verdict === 'r2-lost' ? `R2 lost ${h.lost.slice(0, 2).join(', ')}` : `R2 more ${h.more.slice(0, 2).join(', ')}`})`); return; }
+        continue;
+      }
+      const [a, b] = await upSig(docPath, u.sig ?? null);
+      if (a && b && a !== b) { res.explained.push(`${label} (upstream ${docPath} differs between the lines: other source holdings)`); return; }
+    }
+    // `compareRunLedger` {re, ledger}: the run's inputs as recorded at run time (bin/input-check.mjs): a cross-read whose
+    // bytes differed between the lines explains other values.
+    if (runLedgerRe) {
+      const x = runLedgerRe.exec(label.split(' ')[0]);
+      const e = x && (await ledger(product.compareRunLedger.ledger)).runs?.[x[1]];
+      // path-unique inputs prove it; fixed-path ones (pointers) were read minutes apart and only name a likely difference
+      const list = [...(e?.differ ?? []), ...(e?.differMutable ?? []).map((p) => `${p} (fixed path, at check time)`)];
+      if (list.length) { res.explained.push(`${label} (inputs at run time differ: ${list.slice(0, 3).join(', ')}${list.length > 3 ? ` +${list.length - 3}` : ''})`); return; }
     }
     const af = allowF.find(([re]) => re.test(label.split(' ')[0]));
     if (af) {
@@ -241,11 +299,11 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
   for (const p of Object.keys(old)) {
     if (skip.has(p)) continue;
     if (m.files[p]) both.push(p);
-    else if (inRange(p, 'r2')) (allowed(p) ? res.explained.push(`${p} (only old: ${allowed(p)})`) : res.missing.push(p));
+    else if (inRange(p, 'r2')) (allowedAbsent(p) ? res.explained.push(`${p} (only old: ${allowedAbsent(p)})`) : res.missing.push(p));
     else res.rolled.onlyOld++;
   }
   for (const p of r2Keys) if (!old[p] && !skip.has(p)) {
-    if (inRange(p, 'old')) (allowed(p) ? res.explained.push(`${p} (only R2: ${allowed(p)})`) : res.extra.push(p));
+    if (inRange(p, 'old')) (allowedAbsent(p) ? res.explained.push(`${p} (only R2: ${allowedAbsent(p)})`) : res.extra.push(p));
     else res.rolled.onlyR2++;
   }
   const { errors } = await r2.parallel(both, 16, async (p) => {
@@ -344,6 +402,7 @@ async function compareProduct(name) {
   const old = oldTree(product.prefixes, branch);
   for (const ex of product.exclude ?? []) { const re = globRe(ex); for (const p of Object.keys(old)) if (re.test(p)) delete old[p]; }
   const r = await compareFiles(name, { product, m, old, branch });
+  if (a.dump) dumpAll[name] = { differ: r.differ ?? [], missing: r.missing ?? [], explained: r.explained ?? [] };
   // Named schema comparers (e.g. citytemp) for files whose content is clock-dependent beyond single keys.
   const files = {};
   for (const [p, mode] of Object.entries(product.compare ?? {})) {
@@ -503,9 +562,17 @@ async function compareFull() {
   }
   for (const b of ['main', 'glacier']) for (const p of Object.keys(trees[b])) if (!assigned.has(`${b}:${p}`) && !INFRA.some((re) => re.test(p))) out.unowned.push(`${b}:${p}`);
   out.totals.old += out.unowned.length; out.totals.missing += out.unowned.length;
-  log(`full: unowned ${out.unowned.length}${out.unowned.length ? ` (${out.unowned.slice(0, 5).join(', ')})` : ''}`);
+  // A path no product and no seed covers is a new output of the old line that the R2 line does not produce (e.g. obs/v1m,
+  // buscosun-data 1cf9f11): an error of its own, by directory, in the report and as an annotation — never just a count.
+  const unownedDirs = {};
+  for (const x of out.unowned) { const d = x.split('/').slice(0, 3).join('/'); unownedDirs[d] = (unownedDirs[d] ?? 0) + 1; }
+  out.unownedDirs = unownedDirs;
+  out.unownedOk = out.unowned.length === 0;
+  out.unowned = out.unowned.slice(0, 200);
+  log(`full: unowned ${Object.values(unownedDirs).reduce((s, n) => s + n, 0)}${out.unownedOk ? '' : ` — NO OWNER: ${Object.entries(unownedDirs).map(([d, n]) => `${d}/ (${n})`).join(', ')}`}`);
+  for (const [d, n] of Object.entries(unownedDirs)) console.log(`::error title=compare full — path without owner::${d}/ (${n} files) exists in the old line, but no product of the R2 line produces it`);
   log(`full TOTAL: ${out.totals.old} old-line paths · equal ${out.totals.equal + out.totals.timingOnly} (bytes ${out.totals.equal}, clock fields only ${out.totals.timingOnly}) · explained ${out.totals.explained} · rolling-window timing ${out.totals.rolled} · differ ${out.totals.differ} · missing ${out.totals.missing}`);
-  out.ok = out.totals.differ === 0 && out.totals.missing === 0;
+  out.ok = out.totals.differ === 0 && out.totals.missing === 0 && out.unownedOk;
   return out;
 }
 
@@ -514,6 +581,7 @@ const report = { schema: 1, checkedAt: new Date().toISOString(), oldLine: SHAS, 
 if (a.full) a.products = 'full';
 for (const p of a.products.split(',').filter(Boolean)) report.products[p] = p === 'full' ? await compareFull() :p === 'seed' ? await compareSeed(Number(a.sample)) : p === 'radar' ? await compareRadar(Number(a.slots)) : p === 'obs' ? await compareObs() : await compareProduct(p);
 report.ok = Object.values(report.products).every((r) => r.ok);
+if (report.products.full) report.unowned = { ok: report.products.full.unownedOk, dirs: report.products.full.unownedDirs };
 if (a.dump) (await import('node:fs')).writeFileSync(a.dump, JSON.stringify(dumpAll, null, 1));
 // Dry runs keep their report under the scratch prefix (drop removes manifest keys only), so a red dry run can be read back.
 if (!a['no-status']) await r2.put(KP ? `${KP}_status/compare-${a.products.replace(/,/g, '+')}.json` : '_status/compare.json',JSON.stringify(report, null, 1) + '\n', { contentType: 'application/json', cacheControl: MUTABLE });

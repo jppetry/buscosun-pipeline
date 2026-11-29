@@ -41,8 +41,13 @@
     "ms",
     "updatedAtMs",
     "bytes",
-    "ageH"
+    "ageH",
+    "probes",
+    "throttled",
+    "coalesced",
+    "cached"
   ],
+  "compareIgnoreNote": "probes/throttled/coalesced/cached in tiers[].net are fetch statistics of the run (how often a source was asked, 429/503 answers, shared and cached downloads); the holdings are files/absent/dropped (compareHoldings)",
   "slackSec": 0,
   "inputs": {
     "index.json (ICON-D2 repack index)": "R2 once build is live, else the old line (bin/inputs.mjs)"
@@ -56,6 +61,7 @@
     "point/static/z0mod/v1/**": "rebuilt by the producer only when its source check crosses a threshold (z0mod: >1 % of land cells beyond factor 1.65, or monthly; hmodel: column hash) — the lines check different source holdings at run time (seen 28.11. t1 2026112815: R2 icon_ch1_eps 308 files → 2.3 % → rebuilt, old line 295 files → 0.79 % → kept); converges at the next rebuild of the other line",
     "point/static/hmodel/v1/**": "rebuilt by the producer only when its source check crosses a threshold (z0mod: >1 % of land cells beyond factor 1.65, or monthly; hmodel: column hash) — the lines check different source holdings at run time (seen 28.11. t1 2026112815: R2 icon_ch1_eps 308 files → 2.3 % → rebuilt, old line 295 files → 0.79 % → kept); converges at the next rebuild of the other line"
   },
+  "compareHoldings": "^point/\\d{10}/run\\.json$",
   "compareInputs": [
     "sources"
   ],
