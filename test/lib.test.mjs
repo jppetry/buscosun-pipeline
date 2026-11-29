@@ -48,3 +48,32 @@ test('diff: time slack holds deletes until it has passed', () => {
   assert.deepEqual(d.due, ['older']);
   assert.deepEqual(d.pending, [['old', '2026-11-28T09:56:00.000Z']]);
 });
+
+import { tierSig, holdingsVerdict, entryVerdict, prune } from '../lib/ledger.mjs';
+import { stepsOf, driftOf } from '../lib/drift.mjs';
+
+test('ledger: tier holdings and verdicts (R2 lost / more / same)', () => {
+  const doc = (claef, d2, dropped = []) => ({ tiers: [{ id: 't1', net: { claef: { files: claef, absent: 0 }, icon_d2: { files: d2, absent: 0 } }, dropped }] });
+  assert.equal(tierSig(doc(33, 100), 't2'), null);
+  assert.equal(holdingsVerdict(tierSig(doc(33, 100), 't1'), tierSig(doc(33, 100), 't1')).verdict, 'same');
+  const lost = holdingsVerdict(tierSig(doc(33, 100), 't1'), tierSig(doc(2, 100, [{ id: 'claef' }]), 't1'));
+  assert.equal(lost.verdict, 'r2-lost');
+  assert.deepEqual(lost.lost, ['claef 33→2 files', 'claef dropped']);
+  assert.equal(holdingsVerdict(tierSig(doc(33, 100), 't1'), tierSig(doc(33, 160), 't1')).verdict, 'r2-more');
+  assert.equal(holdingsVerdict(null, tierSig(doc(1, 1), 't1')).verdict, 'r2-only');
+  assert.equal(entryVerdict({ recorded: { verdict: 'r2-lost', lost: ['x'] } }).verdict, 'r2-lost');
+  const L = { runs: { 2026112800: {}, 2026112912: {} } };
+  assert.equal(prune(L, 24 * 3.6e6, Date.UTC(2026, 10, 29, 20)), 1);
+  assert.deepEqual(Object.keys(L.runs), ['2026112912']);
+});
+
+test('drift: steps by name, a new step and a changed step are found', () => {
+  const wf = (extra = '', run = 'echo a') => `name: x\non:\n  push:\njobs:\n  stations:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - name: Run\n        run: ${run}\n${extra}`;
+  const st = stepsOf(wf('      - name: Mountain\n        run: echo m\n'));
+  assert.deepEqual(st.map((s) => s.key), ['stations/actions/checkout@v4', 'stations/Run', 'stations/Mountain']);
+  const snap = (src) => ({ files: { f: { sha: src, steps: Object.fromEntries(stepsOf(src).map((s) => [s.key, s.text])) } } });
+  const d = driftOf(snap(wf()), snap(wf('      - name: Mountain\n        run: echo m\n', 'echo b')));
+  assert.deepEqual(d[0].added, ['stations/Mountain']);
+  assert.deepEqual(d[0].changed, ['stations/Run']);
+  assert.equal(driftOf(snap(wf()), snap(wf())).length, 0);
+});

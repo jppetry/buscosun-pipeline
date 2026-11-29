@@ -1,0 +1,67 @@
+# drift — daily guard against unported changes of the old line (29.11.: obs/v1m arrived in buscosun-data 1cf9f11 and the
+# R2 line did not produce it). sha256 of every buscosun-data .github/workflows/*.yml and every buscosun-web
+# scripts/**/workflow-*.yml against ledger/drift-baseline.json; new, changed or removed files/steps → _status/drift.json
+# ok:false, one annotation per file, red run. buscosun-web is read only through checkout-web and reported by path,
+# step position and hash (no text). After porting: `node bin/drift.mjs --data <dir> --web <dir> --write`, commit.
+name: drift
+
+on:
+  schedule:
+    - cron: '50 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drift
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Old line workflows (buscosun-data main, read-only)
+        id: data
+        uses: actions/checkout@v4
+        with:
+          repository: jppetry/buscosun-data
+          ref: main
+          path: old
+          fetch-depth: 1
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: |
+            .github/workflows
+          sparse-checkout-cone-mode: true
+
+      - name: Producer workflow templates (buscosun-web main)
+        id: web
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: main
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            /scripts/**/workflow-*.yml
+
+      - name: Drift against the baseline
+        run: |
+          node pipeline/bin/drift.mjs --data old --web "$RUNNER_TEMP/app" \
+            --data-sha "$(git -C old rev-parse HEAD)" --web-sha "${{ steps.web.outputs.sha }}"

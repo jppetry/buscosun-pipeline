@@ -1,0 +1,619 @@
+{
+ "schema": 1,
+ "files": {
+  "data:.github/workflows/atmo.yml": {
+   "sha": "c6ae5eeba1be6ca9eee7b27bf3dca10af616f2261fa366974dfa37d333260cb6",
+   "steps": {
+    "0cb69ba61a91c054": "ca8d1dc17b71066c",
+    "9cb5e7f36a5d78bb": "95753ebbca6abb04",
+    "71694e7299f2d6e6": "0fad6b6f3d963980",
+    "6294d5d638195768": "928c3249b5eaa8b0",
+    "9c8ffb455d68d4ea": "369f759e9727e670",
+    "f6626cb6868a72a3": "6aca8ec1f5b8f1a1",
+    "e66acfb3f4ccf79d": "ff4d6ca31eea6e87"
+   }
+  },
+  "data:.github/workflows/build.yml": {
+   "sha": "7b84f1d4f92890f16a406f214fb3a9680330d276041432e6e19d3517a8a8efac",
+   "steps": {
+    "52c3444b9bca7e33": "e72e286d956956b5",
+    "c680390c6abea50d": "ca8d1dc17b71066c",
+    "af5233cec836f66a": "3b42208c75907977",
+    "88f3928c321fd803": "57e09bcd40284506",
+    "94dd5f206e055310": "e57a5e968c1cf686",
+    "92cb756629094d00": "85c98fb503330557",
+    "b71b2f1cda780c30": "ea13c8336f4c589e"
+   }
+  },
+  "data:.github/workflows/citytemp.yml": {
+   "sha": "eef0f99b9efc7280d2748650514d6d1a0b87e284dd9671a8024d8d56d6dcb199",
+   "steps": {
+    "cbb8159531ca1680": "24387c4f4fbe188a",
+    "d73601c42bc10579": "ca8d1dc17b71066c",
+    "9e28d272d2615a87": "6d3ff44f0a7ee5ab",
+    "d0f53d0e46fec30c": "f6a6c87e0011c179",
+    "47a916a03cf73707": "7f64510d58844d19",
+    "c924b816c9ff6cf5": "a08f328ef54c7141"
+   }
+  },
+  "data:.github/workflows/glacier-feed.yml": {
+   "sha": "8d9149bbe4dd4f3f84f24565669607139e5aae3f757796b1d7915efa1018ab7d",
+   "steps": {
+    "dfe6ccf14988e0f1": "ca8d1dc17b71066c",
+    "902c6cdd9daabee4": "69f28f07ff096c38",
+    "b2bf216370219cf9": "e54608be56857762",
+    "99a9511a06a5b90e": "f28520b1c42be71a",
+    "922bc66bf8420f21": "367ae859e411b6de",
+    "dcfd8249436706dc": "2303e3853ae0aec2",
+    "5043400d7e8fb8be": "d5330a0619f88357"
+   }
+  },
+  "data:.github/workflows/glacier-melt.yml": {
+   "sha": "3e7d687a342e527ded01a76c96c3ccd9ba829dbe8f48d68c955e3bd7921d5071",
+   "steps": {
+    "249cd914f6148c1f": "ca8d1dc17b71066c",
+    "8b4cbb71eddfa624": "9e4cc6ba882f8c71",
+    "0ccba848dd59a505": "0f89e2457410fc41",
+    "89765e50414cd285": "e54608be56857762",
+    "544294c42a0be726": "f28520b1c42be71a",
+    "78e1c7af09a1b74f": "5e7a348a76faf7e1",
+    "591d4bbec8bb1725": "22cb97cfb982d8c0",
+    "6467d9a4bfd171bf": "e45f9998c5d7a998",
+    "9688b3fab3d4b149": "86ec47177497db89"
+   }
+  },
+  "data:.github/workflows/glacier-sat.yml": {
+   "sha": "eb70ea8d8ce845c6014e6cdbd18793f748929cd02c27de67080a1c30d847228b",
+   "steps": {
+    "7ea597803635a374": "ca8d1dc17b71066c",
+    "ecb10e0c928c0721": "1dc644661aac4585",
+    "36659f0ce07a66de": "e54608be56857762",
+    "0ad4659b837d0c86": "f28520b1c42be71a",
+    "5a46b371e90b7d3f": "34656cf9fed860d5",
+    "78bd1933ae24b2f1": "5e805cbd3fd5f929",
+    "597a1a333344a73b": "7487e507e46567b0"
+   }
+  },
+  "data:.github/workflows/glacier-snow.yml": {
+   "sha": "982836f692c6fcb22e43c86c04aad799ea301ac1ee94daed90474485318ec052",
+   "steps": {
+    "4ce1e93632380a57": "ca8d1dc17b71066c",
+    "bee963c527bcebbe": "9a263768e4d18217",
+    "f41f5f91d1185e59": "e54608be56857762",
+    "0788c571f0b665e5": "5b5139b271d9ff75",
+    "1b7c2a652f0aa0d7": "50d744e7a3b0e52f",
+    "46d58c996c17e4dd": "1ef10c8e5bf9378f"
+   }
+  },
+  "data:.github/workflows/glacier-static.yml": {
+   "sha": "3060a890a4e958a7a29940d78242525789f454e5366c2cd7843ab10b65732ff6",
+   "steps": {
+    "d2f62a94e7130c6f": "ca8d1dc17b71066c",
+    "131af6ac876d55b0": "efb561e80767fa1c",
+    "0724d6a7da523d1c": "e54608be56857762",
+    "8d8b0f5f2455c15a": "f28520b1c42be71a",
+    "9fdfa348f7ef6cb5": "a65c3b4202a08794",
+    "8d2ccaf1bf4ee03d": "d2a8a990c4c9ebaf"
+   }
+  },
+  "data:.github/workflows/glacier-stations.yml": {
+   "sha": "e536df4b07eb6e9eb372e5fe7bd697e854192e4baa8cb97ce4a514c66f4653da",
+   "steps": {
+    "4d2d55f7aaa92d0c": "ca8d1dc17b71066c",
+    "df83b23a64f25490": "acdff02e307a12d2",
+    "bb5d281fa26c5be7": "e54608be56857762",
+    "1c20de50cca0f620": "1bcd1b750cafbb1c",
+    "234d63cf147047ea": "32c78777f3e91707",
+    "f7b7f309fc141373": "2dbd4fa28a386ace",
+    "ec37d488e3315441": "f301ebaf93286cd1"
+   }
+  },
+  "data:.github/workflows/obs-watchdog.yml": {
+   "sha": "33251bce962cb8a37fbd237b2332b71101b95346ee03629c413c7cb0f228d981",
+   "steps": {
+    "b876520c4e601d4b": "1c026cc4cdd6a780"
+   }
+  },
+  "data:.github/workflows/obs.yml": {
+   "sha": "37a3c29ca4f66866c100fa525aa060b9cde3c9de13b57ec93255dd94eca2981d",
+   "steps": {
+    "23370a0df2556ef6": "ca8d1dc17b71066c",
+    "e762a02dc34ff3b9": "2e581914cfc369ea",
+    "e6fad3c220aa6311": "2af778560d2a6024",
+    "b77d2d9a36716be8": "595a3e109e893971",
+    "9a68a7b76848f21c": "02e21bffe5bf44e7"
+   }
+  },
+  "data:.github/workflows/point.yml": {
+   "sha": "4d3b16b1b3b39fd7343ce5a23bf46466b442f849e6ee12ae83c61285dec58750",
+   "steps": {
+    "46bea2e248dd317d": "7488b41ab49e1a00",
+    "28397d95b5ab01ac": "8a21461e56f98e49",
+    "81d32f1bcebc1a96": "4a8da2f94ae701fc",
+    "ce3cbe30f72c264c": "ca8d1dc17b71066c",
+    "7b242fb40f5a8fba": "22d97a2f90116cbf",
+    "e03f19b653c5a191": "8552adc153fbc95f",
+    "0a2f913ac4e75490": "22325a32231c038b",
+    "36bf4f5ff0beb358": "4f47a305820d9034",
+    "216166b2f24934f1": "e44c475151ce7f30",
+    "c3646d1c3db8f5c6": "68343010258ab23d",
+    "f601a561b5a5e370": "2eccb73643957cf3",
+    "4741a65609547ca5": "7488b41ab49e1a00",
+    "eddcda60566bb5da": "8a21461e56f98e49",
+    "bfa531601c29c06d": "4a8da2f94ae701fc",
+    "dbc7f7efb3b9dfd0": "ca8d1dc17b71066c",
+    "9e4d65318fadf5cf": "22d97a2f90116cbf",
+    "ba6f6ab10cb5b6ee": "8552adc153fbc95f",
+    "e873530566fb2179": "22325a32231c038b",
+    "b58dcc989272b024": "4f47a305820d9034",
+    "f008c74f82b4cf29": "be68cd21725eeb0f",
+    "fb585c21a8db6d20": "ea27d653b97e1494",
+    "531c1090974cd0b4": "9223e5e83bec1272",
+    "f8e325315e772e1e": "9b09a9ab4494f049",
+    "d1dca9ea21f7898d": "6dcd054d241dc3c7",
+    "3a919dc373008009": "7488b41ab49e1a00",
+    "636d717370e1974f": "8a21461e56f98e49",
+    "1015559ecbd94cd2": "4a8da2f94ae701fc",
+    "973a5688e10e0792": "ca8d1dc17b71066c",
+    "0867788e840ea798": "22d97a2f90116cbf",
+    "3610435155a193f6": "8552adc153fbc95f",
+    "8effb38cb06cccfc": "22325a32231c038b",
+    "a798683a1a3f6708": "4f47a305820d9034",
+    "42618c81c9e28ae3": "629671ebc78da8d6",
+    "e3f3955c7a9b7955": "7d6cd94580ebccc9",
+    "70bf3e66496074d1": "6dcd054d241dc3c7",
+    "048450f2d8b6336e": "8a21461e56f98e49",
+    "f6da45f5a9875428": "4a8da2f94ae701fc",
+    "15afd00ba51f0f17": "ca8d1dc17b71066c",
+    "98a13384ea1c3f7c": "22d97a2f90116cbf",
+    "4d4ca4dfad3fe68e": "10cb9a5e52fcb9fe",
+    "b5089c32b73f699d": "22325a32231c038b",
+    "b09ffbb8b9ad3647": "4f47a305820d9034",
+    "73966a10b7466050": "4f58ede26302875e",
+    "8b2ee684c685c598": "2caa9af4ffb06ca3"
+   }
+  },
+  "data:.github/workflows/precipsum.yml": {
+   "sha": "aa42f103f14b85f26d0c31ab7053ebbd8d6e5a9a3de85aa0f3018f7c105d5e1f",
+   "steps": {
+    "715176bc8ed16524": "ca8d1dc17b71066c",
+    "80694cfa8699a0bc": "b7e119da4675ed58",
+    "d0f721f5ca87898b": "c72d4fec5addd030",
+    "74bc3017bd33bf57": "44845caf96852379",
+    "fb260bca19a49be3": "469e946da5b14814",
+    "6e31cbbb5e18962a": "8e9c3d9d4ea5c0d2",
+    "68e917292c4cf45a": "f15406f3936d3d70",
+    "226b11411c174d7b": "71eb5d5103fbf40f"
+   }
+  },
+  "data:.github/workflows/radar-watchdog.yml": {
+   "sha": "41e823883ab3dd65b3418d44b2483bd65f7cc14f1c340d4ef0948c9536b8c7f2",
+   "steps": {
+    "b876520c4e601d4b": "a1879cfc4cd8aa3a"
+   }
+  },
+  "data:.github/workflows/radar.yml": {
+   "sha": "c643c004aa16aa163fe5de3d33ae4062dcda6c06abb93f04477d39ef73207004",
+   "steps": {
+    "52aa13ea299c5abd": "ed5dcc6590df668e",
+    "23370a0df2556ef6": "ca8d1dc17b71066c",
+    "c20980dc13b267eb": "d252d3cb587659e8",
+    "57be986ce0b66ddb": "7e35d800eb3bd82d",
+    "b77d2d9a36716be8": "56b48106717dbb73"
+   }
+  },
+  "data:.github/workflows/radiosonde.yml": {
+   "sha": "57e40a80c084a14e335bd9b05daa2720cb9ae7dcfa796c62afa3e737a0d039e3",
+   "steps": {
+    "7b3c2f941526a492": "ca8d1dc17b71066c",
+    "70915f6f5002b523": "60a1bb4648e5282f",
+    "37d99cd01878b9a2": "6c0a7b820264610e",
+    "2aa6c356cc822e8e": "19a3ee440746ade8",
+    "d901cf3c2c3ccfd7": "54c33cdaff6f1914",
+    "03fc309ef958475e": "f9bc1ad053753134"
+   }
+  },
+  "data:.github/workflows/road-fc.yml": {
+   "sha": "8884a84bff17575f29f4fd4a4526dbacef8ec51ed0847b2b114980fd9f955b42",
+   "steps": {
+    "e8a56dc8152267da": "8e3f95dcf2e9407c",
+    "47e1805c2fa22c26": "ca8d1dc17b71066c",
+    "be19bc9792e4f1bd": "d376b5bfb1a14c90",
+    "4a8263624fc05433": "18c58ff2d6dd04f4",
+    "6aad60b99a82ec44": "f14761d89dbfac25",
+    "be4e76417983fdff": "2e40293338698615"
+   }
+  },
+  "data:.github/workflows/road-vs.yml": {
+   "sha": "232eecf0a7212750cbde392cb35d7d0e526ea5962ed386888fa038c8842d16c4",
+   "steps": {
+    "5b607ac27fbfc81c": "098faed862868524",
+    "61bf8efbee60d7c7": "ca8d1dc17b71066c",
+    "0ce82d5fb563c8a5": "f31e9f553d79585f",
+    "cd5c90e4441d543f": "edc62f07185956e6",
+    "ed11fb9764c1a866": "4026fe6b44922977",
+    "ab3b52afdfbe2071": "6f03e1c873771dbe"
+   }
+  },
+  "data:.github/workflows/ruc.yml": {
+   "sha": "cad1c64be00f1a0c8b9cf829899df8a158fa2f4b0fe5b1dc7705ba0b44341930",
+   "steps": {
+    "8c0a966ebdc48a6e": "ca8d1dc17b71066c",
+    "ae0eaf1fd7ea9363": "200cc42537fc8256",
+    "87e742cb385fb38b": "dbda612f9067254d",
+    "7ffc29eebdff192b": "7b799e3e511d8e32",
+    "357adf1d2577d2a3": "23da58bcb299c029",
+    "8b317603f9b0f4b1": "7c654105571347ab",
+    "df3e1a88c0d6c79c": "c86c0fb7df38cd8f"
+   }
+  },
+  "data:.github/workflows/sea.yml": {
+   "sha": "a4e1c022ac0a7b40d672e31a53ac645153a9ec8a387b2e58b01936762e72ded3",
+   "steps": {
+    "9f5753e8f6d10144": "ca8d1dc17b71066c",
+    "fd43799b3234bcce": "70a4ac10a9d3c9bb",
+    "aad9a24f587ffb1f": "91efdee838f21ca4",
+    "0c272f1abf9ec3f9": "d9e7e90d4e2f27d7",
+    "bcf617b41799cc35": "e53d96382e4a7bbc",
+    "74c5e1250bf9951e": "d3f23fb93d6d3bf7",
+    "417a09849ca097a6": "94048d28bcd5b6ad",
+    "2a037e97027317eb": "596e104a6394d632",
+    "cfadbe222d01a79e": "f681c51deb59a809",
+    "8b1d3939d3aece3d": "85edf35f01e0f22a",
+    "45854208f477efea": "68dcfae7d6e402ed",
+    "d491426e8b6c57be": "83b915264789d53b",
+    "11cd10cc161ea47a": "ccb5f33893753dc7",
+    "74dc29b545d9e140": "f8227374a7ab913e",
+    "9792dc1c69f3b72b": "5c5bbdcd35704312",
+    "37ca7615c4d7a3f1": "04dc8936da1a842e",
+    "3de5e9ac963dcffa": "b640081acffb5aeb"
+   }
+  },
+  "web:scripts/atmo/workflow-atmo.yml": {
+   "sha": "c6ae5eeba1be6ca9eee7b27bf3dca10af616f2261fa366974dfa37d333260cb6",
+   "steps": {
+    "0cb69ba61a91c054": "ca8d1dc17b71066c",
+    "9cb5e7f36a5d78bb": "95753ebbca6abb04",
+    "71694e7299f2d6e6": "0fad6b6f3d963980",
+    "6294d5d638195768": "928c3249b5eaa8b0",
+    "9c8ffb455d68d4ea": "369f759e9727e670",
+    "f6626cb6868a72a3": "6aca8ec1f5b8f1a1",
+    "e66acfb3f4ccf79d": "ff4d6ca31eea6e87"
+   }
+  },
+  "web:scripts/citytemp/workflow-citytemp.yml": {
+   "sha": "eef0f99b9efc7280d2748650514d6d1a0b87e284dd9671a8024d8d56d6dcb199",
+   "steps": {
+    "cbb8159531ca1680": "24387c4f4fbe188a",
+    "d73601c42bc10579": "ca8d1dc17b71066c",
+    "9e28d272d2615a87": "6d3ff44f0a7ee5ab",
+    "d0f53d0e46fec30c": "f6a6c87e0011c179",
+    "47a916a03cf73707": "7f64510d58844d19",
+    "c924b816c9ff6cf5": "a08f328ef54c7141"
+   }
+  },
+  "web:scripts/glacier/workflow-glacier-archiv.yml": {
+   "sha": "6fbb951ed0f872be9fa114e7676d677b3008a2aa5af902037a5d1b8040e9b0e9",
+   "steps": {
+    "f836f188874da11e": "ca8d1dc17b71066c",
+    "87d4fa76f967acf8": "60bf5e2c8a914e6e",
+    "c102cffbbe8198e5": "27192c417ec87e0d",
+    "038a122ce1729c2d": "d23b985b66e54159",
+    "46465b97c5e93892": "4bd796aef652024e",
+    "c65beb0ab9c91687": "0285d2750f4c393c"
+   }
+  },
+  "web:scripts/glacier/workflow-glacier-feed.yml": {
+   "sha": "8d9149bbe4dd4f3f84f24565669607139e5aae3f757796b1d7915efa1018ab7d",
+   "steps": {
+    "dfe6ccf14988e0f1": "ca8d1dc17b71066c",
+    "902c6cdd9daabee4": "69f28f07ff096c38",
+    "b2bf216370219cf9": "e54608be56857762",
+    "99a9511a06a5b90e": "f28520b1c42be71a",
+    "922bc66bf8420f21": "367ae859e411b6de",
+    "dcfd8249436706dc": "2303e3853ae0aec2",
+    "5043400d7e8fb8be": "d5330a0619f88357"
+   }
+  },
+  "web:scripts/glacier/workflow-glacier-melt.yml": {
+   "sha": "2a1a0392136386621afe77735681f8e48bcc7b24cc6dcefde2021b47b541a2e0",
+   "steps": {
+    "249cd914f6148c1f": "ca8d1dc17b71066c",
+    "8b4cbb71eddfa624": "9e4cc6ba882f8c71",
+    "0ccba848dd59a505": "0f89e2457410fc41",
+    "89765e50414cd285": "e54608be56857762",
+    "544294c42a0be726": "f28520b1c42be71a",
+    "78e1c7af09a1b74f": "acbd0c22a44f40f5",
+    "591d4bbec8bb1725": "22cb97cfb982d8c0",
+    "6467d9a4bfd171bf": "e45f9998c5d7a998",
+    "9688b3fab3d4b149": "86ec47177497db89"
+   }
+  },
+  "web:scripts/glacier/workflow-glacier-sat.yml": {
+   "sha": "eb70ea8d8ce845c6014e6cdbd18793f748929cd02c27de67080a1c30d847228b",
+   "steps": {
+    "7ea597803635a374": "ca8d1dc17b71066c",
+    "ecb10e0c928c0721": "1dc644661aac4585",
+    "36659f0ce07a66de": "e54608be56857762",
+    "0ad4659b837d0c86": "f28520b1c42be71a",
+    "5a46b371e90b7d3f": "34656cf9fed860d5",
+    "78bd1933ae24b2f1": "5e805cbd3fd5f929",
+    "597a1a333344a73b": "7487e507e46567b0"
+   }
+  },
+  "web:scripts/glacier/workflow-glacier-snow.yml": {
+   "sha": "982836f692c6fcb22e43c86c04aad799ea301ac1ee94daed90474485318ec052",
+   "steps": {
+    "4ce1e93632380a57": "ca8d1dc17b71066c",
+    "bee963c527bcebbe": "9a263768e4d18217",
+    "f41f5f91d1185e59": "e54608be56857762",
+    "0788c571f0b665e5": "5b5139b271d9ff75",
+    "1b7c2a652f0aa0d7": "50d744e7a3b0e52f",
+    "46d58c996c17e4dd": "1ef10c8e5bf9378f"
+   }
+  },
+  "web:scripts/glacier/workflow-glacier-static.yml": {
+   "sha": "3060a890a4e958a7a29940d78242525789f454e5366c2cd7843ab10b65732ff6",
+   "steps": {
+    "d2f62a94e7130c6f": "ca8d1dc17b71066c",
+    "131af6ac876d55b0": "efb561e80767fa1c",
+    "0724d6a7da523d1c": "e54608be56857762",
+    "8d8b0f5f2455c15a": "f28520b1c42be71a",
+    "9fdfa348f7ef6cb5": "a65c3b4202a08794",
+    "8d2ccaf1bf4ee03d": "d2a8a990c4c9ebaf"
+   }
+  },
+  "web:scripts/glacier/workflow-glacier-stations-archiv.yml": {
+   "sha": "2cdc721cd7110bed3cb173466f068f0e36b319c088669b969a51a22356cfe74a",
+   "steps": {
+    "f836f188874da11e": "ca8d1dc17b71066c",
+    "87d4fa76f967acf8": "f56bafeb58ebcfdf",
+    "c102cffbbe8198e5": "27192c417ec87e0d",
+    "4d2290f1c0d32cf2": "e5dfd5dcce4a9144",
+    "c6506ab5e942095c": "0749e51bc8a2fa6a",
+    "c65beb0ab9c91687": "6a0ccf3f40b1fd5e"
+   }
+  },
+  "web:scripts/glacier/workflow-glacier-stations.yml": {
+   "sha": "e536df4b07eb6e9eb372e5fe7bd697e854192e4baa8cb97ce4a514c66f4653da",
+   "steps": {
+    "4d2d55f7aaa92d0c": "ca8d1dc17b71066c",
+    "df83b23a64f25490": "acdff02e307a12d2",
+    "bb5d281fa26c5be7": "e54608be56857762",
+    "1c20de50cca0f620": "1bcd1b750cafbb1c",
+    "234d63cf147047ea": "32c78777f3e91707",
+    "f7b7f309fc141373": "2dbd4fa28a386ace",
+    "ec37d488e3315441": "f301ebaf93286cd1"
+   }
+  },
+  "web:scripts/obs/workflow-obs-watchdog.yml": {
+   "sha": "33251bce962cb8a37fbd237b2332b71101b95346ee03629c413c7cb0f228d981",
+   "steps": {
+    "b876520c4e601d4b": "1c026cc4cdd6a780"
+   }
+  },
+  "web:scripts/obs/workflow-obs.yml": {
+   "sha": "37a3c29ca4f66866c100fa525aa060b9cde3c9de13b57ec93255dd94eca2981d",
+   "steps": {
+    "23370a0df2556ef6": "ca8d1dc17b71066c",
+    "e762a02dc34ff3b9": "2e581914cfc369ea",
+    "e6fad3c220aa6311": "2af778560d2a6024",
+    "b77d2d9a36716be8": "595a3e109e893971",
+    "9a68a7b76848f21c": "02e21bffe5bf44e7"
+   }
+  },
+  "web:scripts/precipsum/workflow-precipsum.yml": {
+   "sha": "aa42f103f14b85f26d0c31ab7053ebbd8d6e5a9a3de85aa0f3018f7c105d5e1f",
+   "steps": {
+    "715176bc8ed16524": "ca8d1dc17b71066c",
+    "80694cfa8699a0bc": "b7e119da4675ed58",
+    "d0f721f5ca87898b": "c72d4fec5addd030",
+    "74bc3017bd33bf57": "44845caf96852379",
+    "fb260bca19a49be3": "469e946da5b14814",
+    "6e31cbbb5e18962a": "8e9c3d9d4ea5c0d2",
+    "68e917292c4cf45a": "f15406f3936d3d70",
+    "226b11411c174d7b": "71eb5d5103fbf40f"
+   }
+  },
+  "web:scripts/punktarchiv-repo/workflow-punktarchiv.yml": {
+   "sha": "9a709cf1a9dc5e236ce551ade858685bf231fc659d6b3c7a3f314f40f32344dd",
+   "steps": {
+    "6753ab3ae671a2bd": "ed5dcc6590df668e",
+    "223f2005e9fa7f73": "ca8d1dc17b71066c",
+    "7057fa3145e6ba59": "a70a88852304a73c",
+    "bb61aa6297756356": "bafe2831ad428824",
+    "433829a7a465ef1d": "39d3e218a52b0a6b",
+    "bf344ebd0c2cb5fa": "93d54ea5015fc723",
+    "d54c90863284d86e": "906c660f26906d42",
+    "1fa08eb63f0a5ec8": "9b87e994206c38ea"
+   }
+  },
+  "web:scripts/punktarchiv-repo/workflow-road-archiv.yml": {
+   "sha": "a76dd7a439af4d6084cd1d5b56ae312503ae22d9a2f42205ba9f14592943c864",
+   "steps": {
+    "c102cffbbe8198e5": "03bfb3acd8c7ca33",
+    "f836f188874da11e": "ca8d1dc17b71066c",
+    "0993c88fe0c042ec": "43e4ddf12852bf4e",
+    "47d13bf8d7e2658e": "e2fdcd62d0acd4d6",
+    "6a7397bd723cfa0c": "7155b53adb4920e1",
+    "a2433b7845944d6d": "aa06330451ef1209",
+    "6d8af152ff9a3059": "d4d3b5f69fbe0d6c",
+    "43cdb43b516b880a": "3e39b088104dab3b",
+    "8a48ebce5fedf568": "e532e390e03aa967",
+    "c65beb0ab9c91687": "e2c01599734a328c",
+    "b85e802d12598ac6": "c7051cac945573c5"
+   }
+  },
+  "web:scripts/radar-mirror-test/workflow-radar-test.yml": {
+   "sha": "f29b5f89685b7aa5a8872999eb75a63a1ba340a68ebb0515ec3ccba3506417eb",
+   "steps": {
+    "52aa13ea299c5abd": "79df05de4d44baa3",
+    "23370a0df2556ef6": "ca8d1dc17b71066c",
+    "c20980dc13b267eb": "ef5f7a1f8d49e135",
+    "224aca389d176578": "eeb9d5e6996ec75d"
+   }
+  },
+  "web:scripts/radar-mirror/workflow-radar-watchdog.yml": {
+   "sha": "41e823883ab3dd65b3418d44b2483bd65f7cc14f1c340d4ef0948c9536b8c7f2",
+   "steps": {
+    "b876520c4e601d4b": "a1879cfc4cd8aa3a"
+   }
+  },
+  "web:scripts/radar-mirror/workflow-radar.yml": {
+   "sha": "ba924bb8bd4f55c00e1df0b46b890a231d56492cf2d47ead0e5e802d02066173",
+   "steps": {
+    "52aa13ea299c5abd": "ed5dcc6590df668e",
+    "23370a0df2556ef6": "ca8d1dc17b71066c",
+    "c20980dc13b267eb": "d252d3cb587659e8",
+    "57be986ce0b66ddb": "7e35d800eb3bd82d",
+    "b77d2d9a36716be8": "a4e7510452fc8a60"
+   }
+  },
+  "web:scripts/radiosonde/workflow-radiosonde.yml": {
+   "sha": "57e40a80c084a14e335bd9b05daa2720cb9ae7dcfa796c62afa3e737a0d039e3",
+   "steps": {
+    "7b3c2f941526a492": "ca8d1dc17b71066c",
+    "70915f6f5002b523": "60a1bb4648e5282f",
+    "37d99cd01878b9a2": "6c0a7b820264610e",
+    "2aa6c356cc822e8e": "19a3ee440746ade8",
+    "d901cf3c2c3ccfd7": "54c33cdaff6f1914",
+    "03fc309ef958475e": "f9bc1ad053753134"
+   }
+  },
+  "web:scripts/repack-repo/workflow-build.yml": {
+   "sha": "7b84f1d4f92890f16a406f214fb3a9680330d276041432e6e19d3517a8a8efac",
+   "steps": {
+    "52c3444b9bca7e33": "e72e286d956956b5",
+    "c680390c6abea50d": "ca8d1dc17b71066c",
+    "af5233cec836f66a": "3b42208c75907977",
+    "88f3928c321fd803": "57e09bcd40284506",
+    "94dd5f206e055310": "e57a5e968c1cf686",
+    "92cb756629094d00": "85c98fb503330557",
+    "b71b2f1cda780c30": "ea13c8336f4c589e"
+   }
+  },
+  "web:scripts/repack-repo/workflow-point.yml": {
+   "sha": "65291a51c65c95eda104defae522d035ebc39c78aec66af614ea59d943ef06aa",
+   "steps": {
+    "46bea2e248dd317d": "7488b41ab49e1a00",
+    "28397d95b5ab01ac": "d2af2eb29765dfee",
+    "81d32f1bcebc1a96": "4a8da2f94ae701fc",
+    "ce3cbe30f72c264c": "ca8d1dc17b71066c",
+    "7b242fb40f5a8fba": "22d97a2f90116cbf",
+    "e03f19b653c5a191": "8552adc153fbc95f",
+    "0a2f913ac4e75490": "22325a32231c038b",
+    "36bf4f5ff0beb358": "4f47a305820d9034",
+    "216166b2f24934f1": "e44c475151ce7f30",
+    "c3646d1c3db8f5c6": "68343010258ab23d",
+    "f601a561b5a5e370": "2eccb73643957cf3",
+    "009a09bfbf080b73": "ee7c5761ef15127c",
+    "4741a65609547ca5": "7488b41ab49e1a00",
+    "eddcda60566bb5da": "8a21461e56f98e49",
+    "bfa531601c29c06d": "4a8da2f94ae701fc",
+    "dbc7f7efb3b9dfd0": "ca8d1dc17b71066c",
+    "9e4d65318fadf5cf": "22d97a2f90116cbf",
+    "ba6f6ab10cb5b6ee": "8552adc153fbc95f",
+    "e873530566fb2179": "22325a32231c038b",
+    "b58dcc989272b024": "4f47a305820d9034",
+    "f008c74f82b4cf29": "be68cd21725eeb0f",
+    "fb585c21a8db6d20": "ea27d653b97e1494",
+    "531c1090974cd0b4": "9223e5e83bec1272",
+    "f8e325315e772e1e": "9b09a9ab4494f049",
+    "d1dca9ea21f7898d": "6dcd054d241dc3c7",
+    "4f057bb545f9bce0": "ecf887384eafc2fd",
+    "3a919dc373008009": "7488b41ab49e1a00",
+    "636d717370e1974f": "8a21461e56f98e49",
+    "1015559ecbd94cd2": "4a8da2f94ae701fc",
+    "973a5688e10e0792": "ca8d1dc17b71066c",
+    "0867788e840ea798": "22d97a2f90116cbf",
+    "3610435155a193f6": "8552adc153fbc95f",
+    "8effb38cb06cccfc": "22325a32231c038b",
+    "a798683a1a3f6708": "4f47a305820d9034",
+    "42618c81c9e28ae3": "629671ebc78da8d6",
+    "e3f3955c7a9b7955": "7d6cd94580ebccc9",
+    "70bf3e66496074d1": "6dcd054d241dc3c7",
+    "d827f6244385e795": "6115d3edc686d420",
+    "048450f2d8b6336e": "8a21461e56f98e49",
+    "f6da45f5a9875428": "4a8da2f94ae701fc",
+    "15afd00ba51f0f17": "ca8d1dc17b71066c",
+    "98a13384ea1c3f7c": "22d97a2f90116cbf",
+    "4d4ca4dfad3fe68e": "10cb9a5e52fcb9fe",
+    "b5089c32b73f699d": "22325a32231c038b",
+    "b09ffbb8b9ad3647": "4f47a305820d9034",
+    "73966a10b7466050": "4f58ede26302875e",
+    "8b2ee684c685c598": "2caa9af4ffb06ca3"
+   }
+  },
+  "web:scripts/road/workflow-road-fc.yml": {
+   "sha": "7c411a3362d53b10175bcd759e132ab6c633977b30cd07829ddfca8f2ebc0be4",
+   "steps": {
+    "e8a56dc8152267da": "c45d7acefbc62847",
+    "47e1805c2fa22c26": "ca8d1dc17b71066c",
+    "be19bc9792e4f1bd": "d376b5bfb1a14c90",
+    "4a8263624fc05433": "18c58ff2d6dd04f4",
+    "6aad60b99a82ec44": "f14761d89dbfac25",
+    "be4e76417983fdff": "85346b57bae2f082"
+   }
+  },
+  "web:scripts/road/workflow-road-vs.yml": {
+   "sha": "232eecf0a7212750cbde392cb35d7d0e526ea5962ed386888fa038c8842d16c4",
+   "steps": {
+    "5b607ac27fbfc81c": "098faed862868524",
+    "61bf8efbee60d7c7": "ca8d1dc17b71066c",
+    "0ce82d5fb563c8a5": "f31e9f553d79585f",
+    "cd5c90e4441d543f": "edc62f07185956e6",
+    "ed11fb9764c1a866": "4026fe6b44922977",
+    "ab3b52afdfbe2071": "6f03e1c873771dbe"
+   }
+  },
+  "web:scripts/ruc/workflow-ruc.yml": {
+   "sha": "cad1c64be00f1a0c8b9cf829899df8a158fa2f4b0fe5b1dc7705ba0b44341930",
+   "steps": {
+    "8c0a966ebdc48a6e": "ca8d1dc17b71066c",
+    "ae0eaf1fd7ea9363": "200cc42537fc8256",
+    "87e742cb385fb38b": "dbda612f9067254d",
+    "7ffc29eebdff192b": "7b799e3e511d8e32",
+    "357adf1d2577d2a3": "23da58bcb299c029",
+    "8b317603f9b0f4b1": "7c654105571347ab",
+    "df3e1a88c0d6c79c": "c86c0fb7df38cd8f"
+   }
+  },
+  "web:scripts/sea/workflow-sea-archiv.yml": {
+   "sha": "835376490a8e91b06705be7db4161ff322236c8676ba5459472b06ce4ed3207a",
+   "steps": {
+    "f836f188874da11e": "ca8d1dc17b71066c",
+    "47d13bf8d7e2658e": "953082c139684dab",
+    "c102cffbbe8198e5": "c5c883fe696d1245",
+    "86924d7073099193": "6ffc198b50a5c125",
+    "a2433b7845944d6d": "a2a53589b440dc13",
+    "c65beb0ab9c91687": "2fed3c5469665e65"
+   }
+  },
+  "web:scripts/sea/workflow-sea.yml": {
+   "sha": "52e30ce17bc101febf1a0bbfa20d544e2f158d19f05f0ce6bb514d9eeac302a0",
+   "steps": {
+    "9f5753e8f6d10144": "ca8d1dc17b71066c",
+    "fd43799b3234bcce": "70a4ac10a9d3c9bb",
+    "aad9a24f587ffb1f": "91efdee838f21ca4",
+    "0c272f1abf9ec3f9": "d9e7e90d4e2f27d7",
+    "bcf617b41799cc35": "e53d96382e4a7bbc",
+    "74c5e1250bf9951e": "d3f23fb93d6d3bf7",
+    "417a09849ca097a6": "94048d28bcd5b6ad",
+    "2a037e97027317eb": "596e104a6394d632",
+    "71dde74713cf7560": "db5a10e54c27e542",
+    "8b1d3939d3aece3d": "85edf35f01e0f22a",
+    "45854208f477efea": "68dcfae7d6e402ed",
+    "d491426e8b6c57be": "83b915264789d53b",
+    "11cd10cc161ea47a": "ccb5f33893753dc7",
+    "74dc29b545d9e140": "f8227374a7ab913e",
+    "9792dc1c69f3b72b": "5c5bbdcd35704312",
+    "37ca7615c4d7a3f1": "04dc8936da1a842e",
+    "3de5e9ac963dcffa": "b640081acffb5aeb"
+   }
+  }
+ },
+ "note": "Drift baseline: the old line's workflows and the producers' templates as the R2 line was last aligned with them. Hashes only. Update with bin/drift.mjs --write after porting a change.",
+ "at": "2026-11-29T21:59:26.996Z",
+ "dataSha": "2610190cd23adda992f0f266a239be684a4d34ef",
+ "webSha": "8a7283615c69ddb79804db5a83c6a4ddcae14839"
+}
