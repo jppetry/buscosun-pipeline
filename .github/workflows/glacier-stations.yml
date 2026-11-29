@@ -3,6 +3,7 @@
 # actions/cache); stations.mjs runs unchanged; glacier-publish.mjs runs unchanged against a local Git remote
 # (bin/glacier-publish-r2.mjs), then the line goes to R2 and the shared index/status with If-Match.
 # HTTP cross-reads (obs/v1, branch glacier) go to R2 where the input is live (lib/data-base.mjs, products/live.json).
+# Since 29.11. also obs/v1m (product obs-mountain), the old line's step of buscosun-data 1cf9f11.
 #
 # Switch: cron only with repo variable GLACIER_R2=1 (one switch for all glacier lines). Dispatch (default dry) and
 # pushes to r2-dry/glacier-stations run a dry run under _dry/ that is compared with the old line and then deleted.
@@ -133,6 +134,43 @@ jobs:
             --index-patch patch/index-patch.json --status-patch patch/status-patch.json \
             --key-prefix "$KEY_PREFIX" --etags "$RUNNER_TEMP/etags.json" --run "$GITHUB_RUN_ID"
 
+      # obs/v1m (buscosun Fusion 15, B4) — the old line's step "Mountain measurements (obs/v1m)" (buscosun-data 1cf9f11):
+      # mountain-obs.mjs unchanged, reading the slot just written (out/) and the 26 h before it (the R2 glacier tree), but
+      # without --push/--repo: no git, no jsDelivr purge. The four files go to R2 as fixed paths (max-age=30) with
+      # bin/publish.mjs (product obs-mountain). Like the old line: runs after a successful station run, and a failure here
+      # does not undo the glacier publish above.
+      - name: Mountain measurements (obs/v1m)
+        id: mountain
+        if: steps.run.outcome == 'success'
+        env:
+          LOG_KEY: ${{ secrets.LOG_KEY }}
+          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs --import=${{ github.workspace }}/pipeline/lib/data-base.mjs
+        run: |
+          if [ ! -f "$RUNNER_TEMP/app/scripts/obs/mountain-obs.mjs" ]; then echo "mountain-obs.mjs not on the producer ref — step skipped"; exit 0; fi
+          cd "$RUNNER_TEMP/app"
+          node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label mountain-obs --log-out "$RUNNER_TEMP/producer-mountain.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs \
+            scripts/obs/mountain-obs.mjs --fresh="$GITHUB_WORKSPACE/out" --store="$GITHUB_WORKSPACE/gl/data/glacier/v1" --out="$GITHUB_WORKSPACE/v1m"
+          echo "wrote=$(test -d "$GITHUB_WORKSPACE/v1m/obs/v1m" && find "$GITHUB_WORKSPACE/v1m/obs/v1m" -type f | wc -l)" >> "$GITHUB_OUTPUT"
+
+      - name: Encrypted producer log (obs/v1m)
+        if: always() && steps.mountain.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-mountain-obs-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer-mountain.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Publish obs/v1m to R2
+        if: steps.mountain.outputs.wrote == '4'
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs
+        run: |
+          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product obs-mountain --key-prefix _dry/ --work "$RUNNER_TEMP/boot-obs-mountain" | tail -1
+          else node pipeline/bin/bootstrap.mjs --product obs-mountain --if-missing --work "$RUNNER_TEMP/boot-obs-mountain" | tail -1; fi
+          node pipeline/bin/publish.mjs --product obs-mountain --dir v1m --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID"
+
       - name: Save glacier tree (only after a publish — otherwise the restored cache is still current)
         if: env.KEY_PREFIX == '' && !cancelled() && steps.run.outputs.wrote != '' && steps.run.outputs.wrote != '0'
         uses: actions/cache/save@v4
@@ -150,6 +188,6 @@ jobs:
         if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
         run: |
           rc=0
-          node pipeline/bin/compare.mjs --products glacier-stations,glacier-shared --key-prefix _dry/ || rc=$?
-          for p in glacier-shared glacier-stations glacier-snow glacier-sat glacier-feed glacier-melt; do node pipeline/bin/drop.mjs --product $p --key-prefix _dry/; done
+          node pipeline/bin/compare.mjs --products glacier-stations,glacier-shared,obs-mountain --key-prefix _dry/ || rc=$?
+          for p in glacier-shared glacier-stations glacier-snow glacier-sat glacier-feed glacier-melt obs-mountain; do node pipeline/bin/drop.mjs --product $p --key-prefix _dry/; done
           exit $rc

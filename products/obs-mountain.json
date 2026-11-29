@@ -1,0 +1,23 @@
+{
+  "name": "obs-mountain",
+  "note": "obs/v1m (buscosun Fusion 15, B4): temperature of the mountain networks imis/tirol/bz after mountainQc.mjs, in the obs/v1 contract. Old line: step 'Mountain measurements (obs/v1m)' of glacier-stations.yml (buscosun-data 1cf9f11, 29.11.), mountain-obs.mjs --push (git) + jsDelivr purge. R2 line: the same step of glacier-stations.yml runs mountain-obs.mjs unchanged without --push (no git, no purge) and publishes the four files with bin/publish.mjs. All four are fixed paths (max-age=30).",
+  "oldWorkflow": "glacier-stations.yml",
+  "cron": "12,42 * * * *",
+  "prefixes": [
+    "obs/v1m/"
+  ],
+  "immutable": [],
+  "pointers": [
+    "obs/v1m/stations.json",
+    "obs/v1m/held.json",
+    "obs/v1m/status.json",
+    "obs/v1m/latest.json"
+  ],
+  "slackSec": 0,
+  "compareIgnore": [
+    "slotWrittenAt",
+    "newestAgeMin",
+    "oldestAgeMin"
+  ],
+  "compareNote": "slotWrittenAt is the builtAt of each line's own glacier station slot (the lines write it seconds apart); the ages count from that moment"
+}

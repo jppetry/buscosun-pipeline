@@ -11,7 +11,7 @@ const kp = a['key-prefix'];
 if (!a.product || !/^_(dry|test)\//.test(kp ?? '')) { console.error('usage: drop --product <p> --key-prefix _dry/|_test/ (scratch prefixes only)'); process.exit(2); }
 const m = await manifest.load(a.product, kp);
 if (!m) { console.log(`[drop] nothing under ${kp} for ${a.product}`); process.exit(0); }
-const keys = [...new Set([...Object.keys(m.files), ...m.pendingDelete])];
+const keys = [...new Set([...Object.keys(m.files), ...m.pendingDelete.map((e) => (Array.isArray(e) ? e[0] : e))])];
 const { errors } = await r2.parallel(keys, 16, (p) => r2.del(kp + p));
 if (errors.length) { console.error(`[drop] ${errors.length} deletes failed`); process.exit(1); }
 await r2.del(manifest.manifestKey(a.product, kp));
