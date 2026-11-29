@@ -282,7 +282,7 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
       const x = runLedgerRe.exec(label.split(' ')[0]);
       const e = x && (await ledger(product.compareRunLedger.ledger)).runs?.[x[1]];
       // path-unique inputs prove it; fixed-path ones (pointers) were read minutes apart and only name a likely difference
-      const list = [...(e?.differ ?? []), ...(e?.differMutable ?? []).map((p) => `${p} (fixed path, at check time)`)];
+      const list = [...(e?.differ ?? []), ...(e?.differMutable ?? []).map((p) => `${p} (likely: documents/fixed paths)`)];
       if (list.length) { res.explained.push(`${label} (inputs at run time differ: ${list.slice(0, 3).join(', ')}${list.length > 3 ? ` +${list.length - 3}` : ''})`); return; }
     }
     const af = allowF.find(([re]) => re.test(label.split(' ')[0]));

@@ -60,7 +60,7 @@ for (const e of errors) differMutable.push(`${e.item[0]} (old line unreadable)`)
 // Cube inputs (--cube, --old-cube, --cube-prefixes): the tree the producer read (R2 where the product is live,
 // bin/inputs.mjs) against the old-line checkout taken in the same job — the same moment the old line's run read its own.
 // Grouped by directory (point/<run>/t1, obs/v1, …): a group whose files differ, or exist on one side only, differs.
-const cubeDiffer = [], cubeOneSided = [];
+const cubeDiffer = [], cubeOneSided = [], cubeWeak = [];
 let cubeFiles = 0;
 if (a.cube && a['old-cube']) {
   const { walk, hashFile } = await import('../lib/manifest.mjs');
@@ -73,16 +73,27 @@ if (a.cube && a['old-cube']) {
     if (i < 0) return s.slice(0, 2).join('/');
     return s.slice(0, i + (s[0] === 'point' && i === 1 && s.length > 3 ? 2 : 1)).join('/');
   };
+  // proof = path-unique binary data (cube chunks, field PNGs) with other bytes; JSON documents carry clock fields of their
+  // own line (ageH, publishedAt) and only name a likely difference
+  const strong = (p) => pathUnique(p) && !/\.json(\.gz)?$/.test(p);
   for (const p of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
     cubeFiles++;
-    const g = (groups[group(p)] ??= { n: 0, differ: 0, mine: 0, theirs: 0 });
+    const g = (groups[group(p)] ??= { n: 0, differ: 0, strong: 0, mine: 0, theirs: 0 });
     g.n++; if (mine[p]) g.mine++; if (theirs[p]) g.theirs++;
-    if (!mine[p] || !theirs[p] || hashFile(mine[p]).sha !== hashFile(theirs[p]).sha) g.differ++;
+    if (mine[p] && theirs[p] && hashFile(mine[p]).sha === hashFile(theirs[p]).sha) continue;
+    g.differ++;
+    if (mine[p] && theirs[p] && strong(p)) g.strong++;
   }
   // a directory only one line holds (a run the other pruned or has not built yet) is reported, never an explanation
-  for (const [g, x] of Object.entries(groups).sort()) if (x.differ) (x.mine && x.theirs ? cubeDiffer : cubeOneSided).push(`${g} (${x.differ}/${x.n} files)`);
+  for (const [g, x] of Object.entries(groups).sort()) {
+    if (!x.differ) continue;
+    if (!(x.mine && x.theirs)) cubeOneSided.push(`${g} (${x.differ}/${x.n} files)`);
+    else if (x.strong) cubeDiffer.push(`${g} (${x.strong}/${x.n} data files)`);
+    else cubeWeak.push(`${g} (cube, ${x.differ}/${x.n} documents)`);
+  }
 }
 differ.push(...cubeDiffer);
+differMutable.push(...cubeWeak);
 const entry = { at: new Date().toISOString(), oldLine: heads, inputs: reads.size, cubeFiles, equal, differ: differ.sort(), differMutable: differMutable.sort(), oldMissing: oldMissing.sort(), cubeOneSided };
 say(`run ${a.run}: ${reads.size} cross-reads from R2 · ${equal} equal to the old line · ${differ.length - cubeDiffer.length} path-unique differ · ${differMutable.length} fixed-path differ now · ${oldMissing.length} not in the old line · cube ${cubeFiles} files, ${cubeDiffer.length} groups differ`);
 for (const p of [...differ, ...differMutable].slice(0, 8)) say(`  differs: ${p}`);
