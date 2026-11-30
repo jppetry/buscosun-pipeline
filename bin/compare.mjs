@@ -19,6 +19,7 @@ import { gitBlobSha } from '../lib/manifest.mjs';
 import { loadProduct, MUTABLE, globRe } from '../lib/cachePolicy.mjs';
 import { headSha, OLD_REPO } from '../lib/oldline.mjs';
 import { loadLedger, tierSig, holdingsVerdict, entryVerdict } from '../lib/ledger.mjs';
+import { relabelJudge } from '../lib/relabel.mjs';
 
 // Ledgers (lib/ledger.mjs) keep what the producers prune before compare runs: point holdings per run and tier, the
 // run-time inputs of glacier melt. Loaded once per name; a missing or unreadable ledger is empty.
@@ -362,28 +363,20 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     await judge(`${q} ↔ ${p}`, o, n);
   });
   for (const e of pe) res.differ.push(`${e.item[1]} (${e.error.message})`);
-  // `compareRelabel` {dir, re, stepMin}: a nowcast slot whose frames equal the previous slot's frames AT THE SAME LEADS
-  // (git sha, no download) carries the previous run under a new stamp (INCA: the grid endpoint lags /metadata). Where only
-  // the OLD line did that, R2's other bytes and missing frames are the correct ones → explained; where R2 did, or both, or
-  // neither, the difference stays. Frames that are all one sha (dry) prove nothing.
+  // `compareRelabel` {dir, re, stepMin}: a nowcast slot that carries the previous run under a new stamp (INCA: the grid
+  // endpoint lags /metadata), proven by git sha against the previous slot of its own line or — for chains — of R2
+  // (lib/relabel.mjs). Where only the OLD line did that, R2's other bytes and missing frames are the correct ones →
+  // explained; where R2 did, or both, or neither, the difference stays.
   if (product.compareRelabel) {
     const rl = product.compareRelabel, re = new RegExp(rl.re);
-    const prev = (st) => new Date(Date.UTC(+st.slice(0, 4), +st.slice(4, 6) - 1, +st.slice(6, 8), +st.slice(9, 11), +st.slice(11, 13)) - rl.stepMin * 60_000).toISOString().replace(/[-:]/g, '').slice(0, 13);
-    const keysOld = Object.keys(old), keysR2 = Object.keys(m.files);
-    const memo = {};
-    const relabelled = (side, st) => (memo[`${side}|${st}`] ??= (() => {
-      const sha = side === 'old' ? (k) => old[k] : (k) => m.files[k]?.[3];
-      const dir = `${rl.dir}/${st}/`, pdir = `${rl.dir}/${prev(st)}/`;
-      const frames = (side === 'old' ? keysOld : keysR2).filter((k) => k.startsWith(dir) && /\/f\d{3}\.png$/.test(k)).sort().slice(0, 4);
-      if (!frames.length || new Set(frames.map(sha)).size < 2) return false;
-      return frames.every((f) => { const a = sha(f), b = sha(pdir + f.slice(dir.length)); return a && b && a === b; });
-    })());
-    const judgeRel = (entry) => { const x = re.exec(entry); return x && relabelled('old', x[1]) && !relabelled('r2', x[1]) ? x[1] : null; };
+    const relabelled = relabelJudge(rl, { keys: Object.keys(old), sha: (k) => old[k] }, { keys: Object.keys(m.files), sha: (k) => m.files[k]?.[3] });
+    const judgeRel = (entry) => { const x = re.exec(entry); const r = x && relabelled(x[1]); return r ? { st: x[1], chain: r.via === 'r2' } : null; };
+    const why = (j) => `the old line relabelled the run before ${j.st}${j.chain ? ' (chain: its previous slot was relabelled too; proven against R2\'s previous slot)' : ''}; R2 refused it, INCA_CHECK_REFTIME`;
     const keep = [];
-    for (const e of res.differ) { const st = judgeRel(e); if (st) res.explained.push(`${e} (old line relabelled the run before ${st}; R2 refused it, INCA_CHECK_REFTIME)`); else keep.push(e); }
+    for (const e of res.differ) { const j = judgeRel(e); if (j) res.explained.push(`${e} (${why(j)})`); else keep.push(e); }
     res.differ = keep;
     const keepM = [];
-    for (const e of res.missing) { const st = judgeRel(e); if (st) res.explained.push(`${e} (only old: frame of the relabelled run before ${st})`); else keepM.push(e); }
+    for (const e of res.missing) { const j = judgeRel(e); if (j) res.explained.push(`${e} (only old: frame of ${why(j)})`); else keepM.push(e); }
     res.missing = keepM;
   }
   const ok = !res.missing.length && !res.extra.length && !res.differ.length;
