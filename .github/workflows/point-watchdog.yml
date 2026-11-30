@@ -1,0 +1,42 @@
+# point-watchdog — hourly health check of the R2 point line (bin/point-watch.mjs, rules in lib/pointwatch.mjs). Unlike the
+# obs/radar watchdogs it restarts nothing (point runs on crons); it turns red: R2 point/index.json older than 120 min,
+# a tier behind the old line at two consecutive checks, or the last two scheduled runs of one point job failed.
+# 30.11.: publish-point failed 07:43–20:53 UTC, R2 point stood still ≈ 14 h and only the daily compare noticed.
+# At :20 — after the :50 stations-s and :40/:30 t1/t2 publishes, before the next ones. No source calls; R2: 1 GET + 1 PUT.
+name: point-watchdog
+
+on:
+  schedule:
+    - cron: '20 * * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: point-watchdog
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: vars.POINT_R2 == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Point line health
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node bin/point-watch.mjs

@@ -23,8 +23,12 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
 - `lib/oldline.mjs` — anonymous, read-only sparse fetch of buscosun-data at a fixed SHA
 - `bin/publish.mjs` — data → pointers → manifest → deletes of the previous run; skips unchanged files
 - `bin/seed.mjs`, `bin/bootstrap.mjs` — seed stage 1 / stage 2; `bin/materialize.mjs`; `bin/drop.mjs` (`_dry/`, `_test/` only)
-- `bin/compare.mjs` — R2 (via CDN) ↔ old line; writes `_status/compare.json`. Daily `--full` (compare.yml): a path no
-  product owns is an error of its own (`unowned`, annotation per directory)
+- `bin/compare.mjs` — R2 (via CDN) ↔ old line; writes `_status/compare.json`. Daily 06:05 `--full` (compare.yml): a path
+  no product owns is an error of its own (`unowned`, annotation per directory). `lib/relabel.mjs`: INCA slots the old
+  line relabelled (also chains, proven against R2's previous slot) are explained
+- `bin/point-watch.mjs`, `lib/pointwatch.mjs` — hourly :20 (point-watchdog.yml): red when R2 `point/index.json` is older
+  than 120 min, a tier is behind the old line at two consecutive checks, or one point job failed in its last two
+  scheduled runs; `_status/point-watch.json`
 - `lib/ledger.mjs`, `bin/point-ledger.mjs` — hourly (ledger.yml) source holdings of every point run and tier of both
   lines in `_pipeline/ledger/point.json` (the producers prune t1 after 9 h); `_status/point-sources.json` = last 24 h,
   red when R2 lost source files. `ledger/point-recorded.json` = holdings measured before the ledger existed
