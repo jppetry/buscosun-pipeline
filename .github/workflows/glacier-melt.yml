@@ -135,9 +135,11 @@ jobs:
           GLACIER_SNOWPACK_PAIRS: 'on'
           GLACIER_SNOWPACK_SPREAD: scenarios
           GLACIER_COLUMN: shadow
-          # old line 14400e86 (29.11., GW3): member elevation check and measurements in shadow; obs/v1 + obs/v1m join the cube
+          # old line 14400e86 (29.11., GW3): member elevation check; obs/v1 + obs/v1m join the cube.
+          # GLACIER_OBS 'on' since the old line's run 2026113016 (30.11.): measurements go into the published melt and weather
+          # documents (`call.obs: measurements`); 'shadow' before. drift flagged it 01.12. 04:56.
           GLACIER_MEMBER_ELEV: 'check'
-          GLACIER_OBS: 'shadow'
+          GLACIER_OBS: 'on'
           INPUT_LOG: ${{ runner.temp }}/inputs.log
         run: |
           PRELOAD="--import=$GITHUB_WORKSPACE/pipeline/lib/fetch-meter.mjs --import=$GITHUB_WORKSPACE/pipeline/lib/data-base.mjs"

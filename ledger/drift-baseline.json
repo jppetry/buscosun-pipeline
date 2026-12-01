@@ -49,7 +49,7 @@
    }
   },
   "data:.github/workflows/glacier-melt.yml": {
-   "sha": "3e7d687a342e527ded01a76c96c3ccd9ba829dbe8f48d68c955e3bd7921d5071",
+   "sha": "1e27ab0341050cb2ba8a33fd337bd5aef8540ca68d740ad4c596fbb9890261eb",
    "steps": {
     "249cd914f6148c1f": "ca8d1dc17b71066c",
     "8b4cbb71eddfa624": "9e4cc6ba882f8c71",
@@ -613,7 +613,7 @@
   }
  },
  "note": "Drift baseline: the old line's workflows and the producers' templates as the R2 line was last aligned with them. Hashes only. Update with bin/drift.mjs --write after porting a change.",
- "at": "2026-11-29T21:59:26.996Z",
- "dataSha": "2610190cd23adda992f0f266a239be684a4d34ef",
- "webSha": "8a7283615c69ddb79804db5a83c6a4ddcae14839"
+ "at": "2026-12-01T17:14:33.271Z",
+ "dataSha": "938ca828b6c36edcc541bcb59dd7816586d458c4",
+ "webSha": "487cd0dc781267be524820690c47feaccd1bb349"
 }
