@@ -42,4 +42,7 @@ jobs:
       - name: Point line health
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node bin/point-watch.mjs ${{ vars.POINT_CATCHUP != '0' && '--catch-up' || '' }}
+          POINT_CATCHUP: ${{ vars.POINT_CATCHUP }}
+        # Tested in the shell: in an expression an unset variable is null, and null == '0' is true (both become 0).
+        run: |
+          if [ "$POINT_CATCHUP" = "0" ]; then node bin/point-watch.mjs; else node bin/point-watch.mjs --catch-up; fi
