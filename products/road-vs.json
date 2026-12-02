@@ -20,8 +20,7 @@
   "immutable": [],
   "slackSec": 0,
   "inputs": {
-    "road/fc/v1/": "R2 once road-fc is live, else the old line (bin/inputs.mjs)",
-    "road/v1/": "R2 (radar live)"
+    "road/fc/v1/, road/v1/": "R2 (bin/inputs.mjs)"
   },
   "compareInputs": [
     "engine.obsSlot",

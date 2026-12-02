@@ -1,7 +1,7 @@
 # compare — R2 line ↔ old line (design §8, §12). Daily: the full key space (`--full`): every old-line path is assigned to
-# the product (or the seed) that owns it and compared with that product's rules. A path no product owns (a new output of
+# the product that owns it and compared with that product's rules. A path no product owns (a new output of
 # the old line, e.g. obs/v1m on 29.11.) is an error of its own: annotation per directory, `unowned` in the report, red.
-# Dispatch: a product list instead (seed = seed stage 1, full = the daily run).
+# Dispatch: a product list instead (full = the daily run). Old line unreachable or gone: a warning, green.
 # Writes _status/compare.json; red if anything is missing, differs beyond the whitelist or has no owner.
 name: compare
 
@@ -11,10 +11,10 @@ on:
   workflow_dispatch:
     inputs:
       products:
-        description: Comma-separated products (seed = seed stage 1, full = whole key space)
+        description: Comma-separated products (full = whole key space)
         default: full
       sample:
-        description: Seed keys to sample (0 = all)
+        description: Keys of static to sample (0 = all)
         default: '0'
 
 permissions:

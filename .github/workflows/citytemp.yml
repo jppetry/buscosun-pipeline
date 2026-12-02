@@ -3,8 +3,8 @@
 # citytemp/v1/latest.json into the tree, and bin/publish.mjs uploads changed files to R2
 # (data → pointer → manifest → deletes of the previous run).
 #
-# Inputs (E-R2-4): point, radar/img, ruc, obs come from the old line (buscosun-data main, read-only
-# sparse checkout) until those products are ported. citytemp/ itself comes from R2 (manifest).
+# Inputs (E-R2-4): point, the nowcast images (rv, inca, rzc), ruc and obs come from R2 (bin/inputs.mjs), as does
+# citytemp/ itself (manifest). The inputs are cached per 6 h, so a run only fetches what changed since.
 #
 # Switch: the cron only runs with repo variable CITYTEMP_R2=1. Dispatch (default dry) and pushes to
 # branch r2-dry/citytemp run a dry run under _dry/ that is compared and then deleted.
@@ -20,11 +20,16 @@ on:
         type: boolean
         default: true
   push:
-    branches: ['r2-dry/citytemp']
+    branches: ['r2-dry/citytemp', 'r2-cut/citytemp']
 
 concurrency:
-  group: r2-citytemp-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  group: r2-citytemp-${{ github.event_name == 'schedule' && 'live' || startsWith(github.ref, 'refs/heads/r2-cut/') && 'cut' || 'manual' }}
   cancel-in-progress: false
+
+env:
+  # OLD_LINE (lib/oldline.mjs): 0 = the old line is never read. Branches r2-cut/* = dry run with the old line cut off.
+  OLD_LINE: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '0' || vars.OLD_LINE }}
+  OLD_LINE_CUT: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '1' || '' }}
 
 permissions:
   contents: read
@@ -35,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
+      KEY_PREFIX: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '_dry/cut/' || (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -50,6 +55,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Old-line guard
+        run: node pipeline/bin/old-line-guard.mjs
 
       - name: Checkout producer (buscosun-web)
         id: web
@@ -73,26 +81,36 @@ jobs:
           done
           echo "ready=1" >> "$GITHUB_OUTPUT"
 
-      - name: Inputs from the old line (read-only, sparse)
-        if: steps.app.outputs.ready == '1'
-        uses: actions/checkout@v4
-        with:
-          repository: jppetry/buscosun-data
-          ref: main
-          path: data
-          fetch-depth: 1
-          filter: blob:none
-          persist-credentials: false
-          sparse-checkout: |
-            point
-            radar/img
-            ruc
-            obs
-          sparse-checkout-cone-mode: true
+      - name: Dry run — start state, a copy of the live R2 product
+        if: steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
+        run: node pipeline/bin/bootstrap.mjs --product citytemp --key-prefix "$KEY_PREFIX"
 
-      - name: Dry run — bootstrap _dry/ from the old line
-        if: steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
-        run: node pipeline/bin/bootstrap.mjs --product citytemp --key-prefix _dry/ --work "$RUNNER_TEMP/boot"
+      - name: Cache key of the inputs (4 saves a day)
+        id: slot
+        run: echo "key=citytemp-in-$(date -u +%Y%m%d)-$(( 10#$(date -u +%H) / 6 ))" >> "$GITHUB_OUTPUT"
+
+      - name: Restore inputs
+        id: incache
+        if: steps.app.outputs.ready == '1'
+        uses: actions/cache/restore@v4
+        with:
+          path: r2in
+          key: ${{ steps.slot.outputs.key }}
+          restore-keys: citytemp-in-
+
+      - name: Inputs from R2
+        if: steps.app.outputs.ready == '1'
+        run: |
+          node pipeline/bin/inputs.mjs --dir r2in --out "$RUNNER_TEMP/inputs.json" \
+            --prefixes point/,radar/img/v1/rv/,radar/img/v1/inca/,radar/img/v1/rzc/,ruc/v1/,obs/v1/,obs/v1m/
+          mkdir -p data && cp -r r2in/. data/
+
+      - name: Save inputs
+        if: steps.app.outputs.ready == '1' && steps.incache.outputs.cache-hit != 'true' && env.KEY_PREFIX == ''
+        uses: actions/cache/save@v4
+        with:
+          path: r2in
+          key: ${{ steps.slot.outputs.key }}
 
       - name: Own tree from R2
         if: steps.app.outputs.ready == '1'
@@ -108,6 +126,7 @@ jobs:
         if: steps.app.outputs.ready == '1'
         env:
           LOG_KEY: ${{ secrets.LOG_KEY }}
+          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs --import=${{ github.workspace }}/pipeline/lib/data-base.mjs
         run: |
           cd "$RUNNER_TEMP/app"
           node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label citytemp --log-out "$RUNNER_TEMP/producer.log.enc" -- \
@@ -128,14 +147,26 @@ jobs:
         env:
           WEB_SHA: ${{ steps.web.outputs.sha }}
         run: |
-          OLD_SHA="$(git -C data rev-parse HEAD)"
-          INPUTS="{\"oldLine\":\"$OLD_SHA\",\"web\":\"$WEB_SHA\",\"from\":[\"point\",\"radar/img\",\"ruc\",\"obs\"]}"
+          INPUTS=$(node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));j.web=process.argv[2];process.stdout.write(JSON.stringify(j))" "$RUNNER_TEMP/inputs.json" "$WEB_SHA")
           node pipeline/bin/publish.mjs --product citytemp --dir data --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" --inputs "$INPUTS"
 
-      - name: Dry run — compare with the old line, then delete _dry/
-        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
+      - name: Dry run — what it wrote
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
+        run: node pipeline/bin/dry-snapshot.mjs --products citytemp --key-prefix "$KEY_PREFIX" --out "$RUNNER_TEMP/dry"
+
+      - name: Dry run — snapshot artifact (bin/dry-diff.mjs)
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-citytemp-${{ github.run_id }}
+          path: ${{ runner.temp }}/dry
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Dry run — compare with the old line, then delete the dry copy
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
         run: |
           rc=0
-          node pipeline/bin/compare.mjs --products citytemp --key-prefix _dry/ || rc=$?
-          node pipeline/bin/drop.mjs --product citytemp --key-prefix _dry/
+          node pipeline/bin/compare.mjs --products citytemp --key-prefix "$KEY_PREFIX" || rc=$?
+          node pipeline/bin/drop.mjs --product citytemp --key-prefix "$KEY_PREFIX"
           exit $rc

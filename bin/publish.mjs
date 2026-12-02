@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url';
 import * as r2 from '../lib/r2.mjs';
 import * as manifest from '../lib/manifest.mjs';
 import { globRe, loadProduct, policyFor, IMMUTABLE } from '../lib/cachePolicy.mjs';
+import { oldLineOff, violations } from '../lib/oldline.mjs';
 
 const log = (m) => console.log(`[publish] ${m}`);
 
@@ -34,6 +35,9 @@ function semanticSha(buf, keys) {
 export async function publish({ product: name, dir, keyPrefix = '', bootstrap = false, run, inputs, force = false, stateFile, quiet = false }) {
   const say = quiet ? () => {} : log;
   const product = loadProduct(name);
+  // OLD_LINE=0: a producer that asked the old line anyway has incomplete data, whatever it made of the error.
+  const bad = oldLineOff() ? violations() : [];
+  if (bad.length) throw new Error(`OLD_LINE=0, but this job asked the old line for ${bad.length} path(s) — nothing is published: ${bad.slice(0, 5).join(', ')}`);
   const policy = policyFor(product);
   const pointerRes = (product.pointers ?? []).map(globRe);
   const pointerRank = (p) => pointerRes.findIndex((r) => r.test(p));

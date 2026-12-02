@@ -12,5 +12,5 @@
   "immutable": [],
   "pointers": [],
   "slackSec": 0,
-  "note": "snow/static/{cells,clim} belong to the seed (built locally, never by the cron)."
+  "note": "snow/static/{cells,clim} belong to the product static (built locally, never by the cron)."
 }

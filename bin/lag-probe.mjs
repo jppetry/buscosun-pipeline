@@ -8,6 +8,7 @@
 import { parseArgs } from 'node:util';
 import * as r2 from '../lib/r2.mjs';
 import { MUTABLE } from '../lib/cachePolicy.mjs';
+import { jsdelivrUrl, rawUrl, reachable, warnUnreachable } from '../lib/oldline.mjs';
 
 const { values: a } = parseArgs({ options: { minutes: { type: 'string', default: '40' } } });
 const END = Date.now() + Number(a.minutes) * 60_000;
@@ -15,8 +16,11 @@ const two = (n) => String(n).padStart(2, '0');
 const fileOf = (ms) => { const d = new Date(ms); return `composite_rv_${d.getUTCFullYear()}${two(d.getUTCMonth() + 1)}${two(d.getUTCDate())}_${two(d.getUTCHours())}${two(d.getUTCMinutes())}.tar`; };
 const URLS = {
   r2: (f) => `https://cdn.buscosun-data.com/radar/rv/${f}`,
-  jsdelivr: (f) => `https://cdn.jsdelivr.net/gh/jppetry/buscosun-data@main/radar/rv/${f}`,
+  jsdelivr: (f) => jsdelivrUrl('main', `radar/rv/${f}`),
 };
+// Without the old line only the R2 side is measured (a warning, never red).
+const oldLine = reachable(['main']);
+if (!oldLine.ok) { warnUnreachable('lag-probe', oldLine.why); delete URLS.jsdelivr; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (m) => console.log(`[lag] ${m}`);
 
@@ -35,7 +39,7 @@ async function slot(slotMs) {
   const row = { file: f, slot: new Date(slotMs).toISOString(), readableAt: {}, jsdelivr4xx: 0, jsdelivrStatuses: {}, polls: 0 };
   while (Date.now() < slotMs + 180_000) await sleep(2_000);
   const stopAt = slotMs + 15 * 60_000;
-  while (Date.now() < stopAt && Object.keys(row.readableAt).length < 2) {
+  while (Date.now() < stopAt && Object.keys(row.readableAt).length < Object.keys(URLS).length) {
     row.polls++;
     await Promise.all(Object.entries(URLS).map(async ([line, u]) => {
       if (row.readableAt[line]) return;
@@ -61,7 +65,7 @@ async function dwdTimes() {
   const out = {};
   const add = (doc) => { for (const r of doc?.recent ?? []) if (r.product === 'rv' && r.dwdAt && r.file) out[r.file] ??= r.dwdAt; };
   try { const o = await r2.get('radar/status.json'); add(o && JSON.parse(o.body)); } catch { /* ignore */ }
-  try { const res = await fetch('https://raw.githubusercontent.com/jppetry/buscosun-data/main/radar/status.json'); if (res.ok) add(await res.json()); } catch { /* ignore */ }
+  try { const res = oldLine.ok && await fetch(rawUrl('main', 'radar/status.json')); if (res && res.ok) add(await res.json()); } catch { /* ignore */ }
   return out;
 }
 
@@ -79,7 +83,7 @@ for (const r of rows) {
   for (const line of Object.keys(URLS)) r[`lag_${line}_s`] = r.dwdAt && r.readableAt[line] ? Math.round((Date.parse(r.readableAt[line]) - Date.parse(r.dwdAt)) / 1000) : null;
 }
 rows.sort((x, y) => (x.file < y.file ? -1 : 1));
-const run = { at: new Date().toISOString(), job: process.env.GITHUB_RUN_ID ?? 'local', rows };
+const run = { at: new Date().toISOString(), job: process.env.GITHUB_RUN_ID ?? 'local', ...(oldLine.ok ? {} : { warn: ['alte Linie nicht erreichbar'] }), rows };
 let doc = { schema: 1, kind: 'lag-probe', runs: [] };
 try { const o = await r2.get('_status/lag.json'); if (o) doc = JSON.parse(o.body); } catch { /* new */ }
 doc.runs = [run, ...doc.runs].slice(0, 20);

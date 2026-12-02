@@ -3,16 +3,16 @@
 // Called by radar-mirror.mjs / obs-mirror.mjs (PUBLISH_TARGET=r2) once per slot instead of commit/push.
 // Last stdout line is JSON `{ "changed": n, ... }` — the mirror reads it. Everything else goes to stderr.
 //
-// Env: R2_STATE_DIR (local manifest cache + run totals), R2_INPUT_REFRESH_DIR (old-line sparse clone of the inputs,
-// refreshed after each publish, at most every R2_INPUT_REFRESH_SEC), R2_STATUS_EVERY_SEC (default 600: then
+// Env: R2_STATE_DIR (local manifest cache + run totals), R2_INPUT_REFRESH_DIR + R2_INPUT_PREFIXES (inputs of other
+// products from R2, refreshed after a publish, at most every R2_INPUT_REFRESH_SEC and only if a manifest changed), R2_STATUS_EVERY_SEC (default 600: then
 // `_status/<product>.json` with totals and the fetch meter is written), METER_LOG (lines of lib/fetch-meter.mjs).
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as r2 from '../lib/r2.mjs';
 import { MUTABLE } from '../lib/cachePolicy.mjs';
 import { publish } from './publish.mjs';
 import { meterSummary } from '../lib/meter.mjs';
+import { syncInputs } from '../lib/inputs.mjs';
 
 const [dir, product] = process.argv.slice(2);
 if (!dir || !product) { console.error('usage: r2-publish-cmd <dir> <product>'); process.exit(2); }
@@ -39,18 +39,19 @@ totals.classA += res.stats.classA; totals.classB += res.stats.classB; totals.byt
 totals.lastPublishAt = new Date().toISOString(); totals.lastPublishMs = Date.now() - t0;
 totals.lastMessage = (process.env.R2_PUBLISH_MESSAGE ?? '').slice(0, 120);
 
-// Inputs of other products from the old line (E-R2-4): refresh the read-only sparse clone like the old line's
-// fetch before each push, at most every R2_INPUT_REFRESH_SEC.
+// Inputs of other products (E-R2-4) from R2, like the old line's fetch before each push, at most every
+// R2_INPUT_REFRESH_SEC. A failed refresh keeps the files there are and is tried again after the next publish; the count
+// is in the status document.
 const inDir = process.env.R2_INPUT_REFRESH_DIR;
 const refreshMs = Number(process.env.R2_INPUT_REFRESH_SEC ?? 120) * 1000;
-if (inDir && existsSync(join(inDir, '.git')) && Date.now() - totals.lastInputsAt >= refreshMs) {
+const inPrefixes = (process.env.R2_INPUT_PREFIXES ?? '').split(',').filter(Boolean);
+if (inDir && inPrefixes.length && existsSync(inDir) && Date.now() - totals.lastInputsAt >= refreshMs) {
   try {
-    const g = (args) => execFileSync('git', ['-C', inDir, '-c', 'credential.helper=', ...args], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', NODE_OPTIONS: '' } });
-    g(['fetch', '-q', '--depth=1', '--filter=blob:none', 'origin', 'main']);
-    g(['checkout', '-q', '--detach', 'FETCH_HEAD']);
+    const r = await syncInputs(inPrefixes, inDir, { known: totals.inputs ?? null });
     totals.lastInputsAt = Date.now();
-    totals.inputsSha = execFileSync('git', ['-C', inDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  } catch (e) { err(`inputs refresh failed (${String(e.stderr ?? e.message).split('\n')[0].slice(0, 120)}) — keep previous`); }
+    totals.inputs = r.updated;
+    if (!r.unchanged) totals.inputRefreshes = (totals.inputRefreshes ?? 0) + 1;
+  } catch (e) { totals.inputErrors = (totals.inputErrors ?? 0) + 1; err(`inputs refresh failed (${String(e.message).split('\n')[0].slice(0, 160)}) — keep previous`); }
 }
 
 const everyMs = Number(process.env.R2_STATUS_EVERY_SEC ?? 600) * 1000;

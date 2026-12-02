@@ -3,8 +3,9 @@
 # radar-mirror.mjs runs from buscosun-web feat/r2-publish with PUBLISH_TARGET=r2: per slot it calls
 # bin/r2-publish-cmd.mjs instead of commit/push. Includes road/v1 and lightning (hooks of the mirror).
 #
-# State: radar/ + road/v1/ come from R2 (manifest). Inputs of other products (road/fc/v1, index.json, runs/) come from
-# the old line (read-only sparse clone, refreshed after publishes, E-R2-4). Env = what the old line DEPLOYS
+# State: radar/ + road/v1/ come from R2 (manifest). Inputs of other products (road/fc/v1, index.json, runs/) come from R2
+# too (bin/inputs.mjs), refreshed after publishes during the run (bin/r2-publish-cmd.mjs, E-R2-4). Dry runs: push to
+# r2-dry/radar or r2-cut/radar — 12 min under _dry/, no successor, few GeoSphere requests. Env = what the old line DEPLOYS
 # (RADAR_HD250_SRC hx, not the template value px250).
 # GeoSphere: INCA /metadata every INCA_CHECK_SEC = 45 s as the old line, but only from 28 min after the last INCA run
 # (GEOSPHERE_INCA_WINDOW_MIN, lib/fetch-meter.mjs — before that no new run can exist) plus a per-hour cap, so both
@@ -13,10 +14,17 @@ name: radar
 
 on:
   workflow_dispatch: {}
+  push:
+    branches: ['r2-dry/radar', 'r2-cut/radar']
 
 concurrency:
-  group: r2-radar
+  group: r2-radar${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '-cut' || startsWith(github.ref, 'refs/heads/r2-dry/') && '-dry' || '' }}
   cancel-in-progress: false
+
+env:
+  # OLD_LINE (lib/oldline.mjs): 0 = the old line is never read. Branches r2-cut/* = dry run with the old line cut off.
+  OLD_LINE: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '0' || vars.OLD_LINE }}
+  OLD_LINE_CUT: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '1' || '' }}
 
 permissions:
   contents: read
@@ -28,6 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 358
     env:
+      INPUT_PREFIXES: index.json,runs/,road/fc/v1/
+      KEY_PREFIX: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '_dry/cut/' || startsWith(github.ref, 'refs/heads/r2-dry/') && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -43,6 +53,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Old-line guard
+        run: node pipeline/bin/old-line-guard.mjs
+
       - name: Checkout producer (buscosun-web)
         uses: ./pipeline/.github/actions/checkout-web
         with:
@@ -57,32 +70,23 @@ jobs:
       - name: Parser package (jsfive)
         run: cd app && npm install --no-save --no-audit --no-fund jsfive@0.4 > /dev/null
 
-      - name: Inputs from the old line (read-only, sparse)
-        uses: actions/checkout@v4
-        with:
-          repository: jppetry/buscosun-data
-          ref: main
-          path: inputs
-          fetch-depth: 1
-          filter: blob:none
-          persist-credentials: false
-          sparse-checkout: |
-            runs
-            road/fc/v1
-          sparse-checkout-cone-mode: true
+      - name: Dry run — start state, a copy of the live R2 product
+        if: env.KEY_PREFIX != ''
+        run: node pipeline/bin/bootstrap.mjs --product radar --key-prefix "$KEY_PREFIX"
 
       - name: Working tree (R2 state + input links)
         run: |
+          node pipeline/bin/inputs.mjs --dir inputs --prefixes "$INPUT_PREFIXES"
           mkdir -p root/road
           ln -s "$GITHUB_WORKSPACE/inputs/index.json" root/index.json
           ln -s "$GITHUB_WORKSPACE/inputs/runs" root/runs
           ln -s "$GITHUB_WORKSPACE/inputs/road/fc" root/road/fc
-          node pipeline/bin/materialize.mjs --product radar --dir root
+          node pipeline/bin/materialize.mjs --product radar --dir root --key-prefix "$KEY_PREFIX"
 
       - name: Mirror
         working-directory: root
         env:
-          RUN_MINUTES: '345'
+          RUN_MINUTES: ${{ env.KEY_PREFIX == '' && '345' || '12' }}
           POLL_SEC: '10'
           KEEP: '12'
           BRANCH: main
@@ -92,27 +96,50 @@ jobs:
           RADAR_HD250_SRC: 'hx'
           RADAR_LOG_NATIVE: '1'
           RADAR_CLUTTER: '1'
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ env.KEY_PREFIX == '' && github.token || '' }}
           WORKFLOW_FILE: radar.yml
           PUBLISH_TARGET: r2
           R2_PUBLISH_CMD: ${{ github.workspace }}/pipeline/bin/r2-publish-cmd.mjs
           R2_STATE_DIR: ${{ runner.temp }}/r2-state
+          R2_KEY_PREFIX: ${{ env.KEY_PREFIX }}
           R2_INPUT_REFRESH_DIR: ${{ github.workspace }}/inputs
+          R2_INPUT_PREFIXES: ${{ env.INPUT_PREFIXES }}
           INCA_CHECK_SEC: ${{ vars.RADAR_R2_INCA_CHECK_SEC || '45' }}
           GEOSPHERE_INCA_WINDOW_MIN: ${{ vars.RADAR_R2_INCA_WINDOW_MIN || '28' }}
           # The grid endpoint serves a new INCA run seconds after /metadata names it: refuse a file of the previous run and ask
           # the grid again (feat/r2-publish radar-mirror/radar-derive, deviations.md). The old line has the same race.
           INCA_CHECK_REFTIME: ${{ vars.RADAR_R2_INCA_CHECK_REFTIME || '1' }}
-          GEOSPHERE_MAX_PER_H: ${{ vars.RADAR_R2_GEOSPHERE_MAX_PER_H || '40' }}
+          GEOSPHERE_MAX_PER_H: ${{ env.KEY_PREFIX != '' && '8' || vars.RADAR_R2_GEOSPHERE_MAX_PER_H || '40' }}
           METER_LOG: ${{ runner.temp }}/meter.log
-          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs
+          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs --import=${{ github.workspace }}/pipeline/lib/data-base.mjs
           LOG_KEY: ${{ secrets.LOG_KEY }}
         run: |
           node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label radar --log-out "$RUNNER_TEMP/producer.log.enc" -- \
             node "$GITHUB_WORKSPACE/app/scripts/radar-mirror/radar-mirror.mjs"
 
+      - name: Dry run — what it wrote
+        if: always() && env.KEY_PREFIX != ''
+        run: node pipeline/bin/dry-snapshot.mjs --products radar --key-prefix "$KEY_PREFIX" --out "$RUNNER_TEMP/dry"
+
+      - name: Dry run — snapshot artifact (bin/dry-diff.mjs)
+        if: always() && env.KEY_PREFIX != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-radar-${{ github.run_id }}
+          path: ${{ runner.temp }}/dry
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Dry run — compare with the old line, then delete the dry copy
+        if: always() && env.KEY_PREFIX != ''
+        run: |
+          rc=0
+          node pipeline/bin/compare.mjs --products radar --key-prefix "$KEY_PREFIX" || rc=$?
+          node pipeline/bin/drop.mjs --product radar --key-prefix "$KEY_PREFIX"
+          exit $rc
+
       - name: Final status
-        if: always()
+        if: always() && env.KEY_PREFIX == ''
         env:
           R2_STATE_DIR: ${{ runner.temp }}/r2-state
           METER_LOG: ${{ runner.temp }}/meter.log

@@ -2,7 +2,7 @@
 # R2 line did not produce it). sha256 of every buscosun-data .github/workflows/*.yml and every buscosun-web
 # scripts/**/workflow-*.yml against ledger/drift-baseline.json; new, changed or removed files/steps → _status/drift.json
 # ok:false, one annotation per file, red run. buscosun-web is read only through checkout-web and reported by path,
-# step position and hash (no text). After porting: `node bin/drift.mjs --data <dir> --web <dir> --write`, commit.
+# step position and hash (no text). After porting: `node bin/drift.mjs --web <dir> --write`, commit.
 name: drift
 
 on:
@@ -37,20 +37,6 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Old line workflows (buscosun-data main, read-only)
-        id: data
-        uses: actions/checkout@v4
-        with:
-          repository: jppetry/buscosun-data
-          ref: main
-          path: old
-          fetch-depth: 1
-          filter: blob:none
-          persist-credentials: false
-          sparse-checkout: |
-            .github/workflows
-          sparse-checkout-cone-mode: true
-
       - name: Producer workflow templates (buscosun-web main)
         id: web
         uses: ./pipeline/.github/actions/checkout-web
@@ -63,5 +49,5 @@ jobs:
 
       - name: Drift against the baseline
         run: |
-          node pipeline/bin/drift.mjs --data old --web "$RUNNER_TEMP/app" \
-            --data-sha "$(git -C old rev-parse HEAD)" --web-sha "${{ steps.web.outputs.sha }}"
+          # reads the old line's workflows itself; unreachable or gone = a warning, the buscosun-web part is still checked
+          node pipeline/bin/drift.mjs --web "$RUNNER_TEMP/app" --web-sha "${{ steps.web.outputs.sha }}"

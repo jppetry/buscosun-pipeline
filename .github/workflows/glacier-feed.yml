@@ -18,11 +18,16 @@ on:
         type: boolean
         default: true
   push:
-    branches: ['r2-dry/glacier-feed']
+    branches: ['r2-dry/glacier-feed', 'r2-cut/glacier-feed']
 
 concurrency:
-  group: r2-glacier-publish-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  group: r2-glacier-publish-${{ github.event_name == 'schedule' && 'live' || startsWith(github.ref, 'refs/heads/r2-cut/') && 'cut' || 'manual' }}
   cancel-in-progress: false
+
+env:
+  # OLD_LINE (lib/oldline.mjs): 0 = the old line is never read. Branches r2-cut/* = dry run with the old line cut off.
+  OLD_LINE: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '0' || vars.OLD_LINE }}
+  OLD_LINE_CUT: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '1' || '' }}
 
 permissions:
   contents: read
@@ -34,7 +39,7 @@ jobs:
     timeout-minutes: ${{ github.event_name == 'schedule' && 20 || 45 }}
     env:
       LINE: feed
-      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
+      KEY_PREFIX: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '_dry/cut/' || (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -52,6 +57,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Old-line guard
+        run: node pipeline/bin/old-line-guard.mjs
 
       - name: Checkout producer (buscosun-web)
         id: web
@@ -82,13 +90,9 @@ jobs:
           key: glacier-tree-${{ github.run_id }}
           restore-keys: glacier-tree-
 
-      - name: Bootstrap all glacier lines from the old line (dry — always, under _dry/; live — only those without a manifest)
-        if: steps.app.outputs.ready == '1'
-        run: |
-          FLAG=$([ "$KEY_PREFIX" = "_dry/" ] && echo "--key-prefix _dry/" || echo "--if-missing")
-          for p in glacier-shared glacier-stations glacier-snow glacier-sat glacier-feed glacier-melt; do
-            node pipeline/bin/bootstrap.mjs --product $p $FLAG --work "$RUNNER_TEMP/boot-$p" | tail -1
-          done
+      - name: Dry run — start state, a copy of the live R2 glacier products
+        if: steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
+        run: for p in glacier-shared glacier-stations glacier-snow glacier-sat glacier-feed glacier-melt; do node pipeline/bin/bootstrap.mjs --product $p --key-prefix "$KEY_PREFIX"; done
 
       - name: Glacier tree from R2
         if: steps.app.outputs.ready == '1'
@@ -132,7 +136,7 @@ jobs:
       - name: Publish to R2 (glacier-publish.mjs unchanged, local remote)
         if: steps.run.outputs.wrote != '' && steps.run.outputs.wrote != '0'
         env:
-          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs
+          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs --import=${{ github.workspace }}/pipeline/lib/data-base.mjs
         run: |
           node pipeline/bin/glacier-publish-r2.mjs --line "$LINE" --app "$RUNNER_TEMP/app" --data gl/data --src out \
             --index-patch patch/index-patch.json --status-patch patch/status-patch.json \
@@ -151,10 +155,23 @@ jobs:
           JOB_OUTCOME: ${{ job.status }}
         run: node pipeline/bin/cron-status.mjs glacier-feed
 
-      - name: Dry run — compare with the old line, then delete _dry/
-        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
+      - name: Dry run — what it wrote
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
+        run: node pipeline/bin/dry-snapshot.mjs --products glacier-feed,glacier-shared --key-prefix "$KEY_PREFIX" --out "$RUNNER_TEMP/dry"
+
+      - name: Dry run — snapshot artifact (bin/dry-diff.mjs)
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-glacier-feed-${{ github.run_id }}
+          path: ${{ runner.temp }}/dry
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Dry run — compare with the old line, then delete the dry copy
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
         run: |
           rc=0
-          node pipeline/bin/compare.mjs --products glacier-feed,glacier-shared --key-prefix _dry/ || rc=$?
-          for p in glacier-shared glacier-stations glacier-snow glacier-sat glacier-feed glacier-melt; do node pipeline/bin/drop.mjs --product $p --key-prefix _dry/; done
+          node pipeline/bin/compare.mjs --products glacier-feed,glacier-shared --key-prefix "$KEY_PREFIX" || rc=$?
+          for p in glacier-shared glacier-stations glacier-snow glacier-sat glacier-feed glacier-melt; do node pipeline/bin/drop.mjs --product $p --key-prefix "$KEY_PREFIX"; done
           exit $rc

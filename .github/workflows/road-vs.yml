@@ -1,6 +1,5 @@
 # road-vs — R2 line (pattern W, local remote). Same producers (main), same cron minutes as the old line's road-vs.yml.
-# Tree: road/vs/v1 from R2 (+ seeded static/site.json.gz), road/v1 and road/fc/v1 through bin/inputs.mjs (R2 where the
-# input product is live, else the old line). build-forcing.mjs and run-vs.mjs --publish push into a throw-away local
+# Tree: road/vs/v1 from R2 (+ static/site.json.gz of the product static), road/v1 and road/fc/v1 from R2 (bin/inputs.mjs). build-forcing.mjs and run-vs.mjs --publish push into a throw-away local
 # remote (bin/local-remote.mjs); the pushed tree goes to R2 with bin/publish.mjs.
 #
 # Switch: cron only with repo variable ROAD_VS_R2=1. Dispatch (default dry) and pushes to r2-dry/road-vs run a dry run
@@ -17,11 +16,16 @@ on:
         type: boolean
         default: true
   push:
-    branches: ['r2-dry/road-vs']
+    branches: ['r2-dry/road-vs', 'r2-cut/road-vs']
 
 concurrency:
-  group: r2-road-vs-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  group: r2-road-vs-${{ github.event_name == 'schedule' && 'live' || startsWith(github.ref, 'refs/heads/r2-cut/') && 'cut' || 'manual' }}
   cancel-in-progress: false
+
+env:
+  # OLD_LINE (lib/oldline.mjs): 0 = the old line is never read. Branches r2-cut/* = dry run with the old line cut off.
+  OLD_LINE: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '0' || vars.OLD_LINE }}
+  OLD_LINE_CUT: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '1' || '' }}
 
 permissions:
   contents: read
@@ -32,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
+      KEY_PREFIX: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '_dry/cut/' || (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -54,6 +58,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Old-line guard
+        run: node pipeline/bin/old-line-guard.mjs
+
       - name: Checkout producer (buscosun-web)
         id: web
         uses: ./pipeline/.github/actions/checkout-web
@@ -71,19 +78,6 @@ jobs:
       - name: Producer present?
         run: test -f "$RUNNER_TEMP/app/scripts/road/vs/build-forcing.mjs" || { echo "scripts/road/vs/build-forcing.mjs missing"; exit 1; }
 
-      - name: Inputs from the old line (read-only, sparse; used where the input is not live on R2)
-        uses: actions/checkout@v4
-        with:
-          repository: jppetry/buscosun-data
-          ref: main
-          path: old
-          fetch-depth: 1
-          filter: blob:none
-          persist-credentials: false
-          sparse-checkout: |
-            road/fc/v1
-          sparse-checkout-cone-mode: true
-
       - name: Restore inputs
         uses: actions/cache/restore@v4
         with:
@@ -91,17 +85,16 @@ jobs:
           key: road-vs-in-${{ github.run_id }}
           restore-keys: road-vs-in-
 
-      - name: Bootstrap from the old line (dry — always, under _dry/; live — only if R2 has no manifest yet)
-        run: |
-          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product road-vs --key-prefix _dry/ --work "$RUNNER_TEMP/boot"
-          else node pipeline/bin/bootstrap.mjs --product road-vs --if-missing --work "$RUNNER_TEMP/boot"; fi
+      - name: Dry run — start state, a copy of the live R2 product
+        if: env.KEY_PREFIX != ''
+        run: node pipeline/bin/bootstrap.mjs --product road-vs --key-prefix "$KEY_PREFIX"
 
       - name: Tree as a clone of a local remote
         run: |
-          node pipeline/bin/inputs.mjs --dir r2in --old old --prefixes road/v1/,road/fc/v1/ --out "$RUNNER_TEMP/inputs.json"
+          node pipeline/bin/inputs.mjs --dir r2in --prefixes road/v1/,road/fc/v1/ --out "$RUNNER_TEMP/inputs.json"
           mkdir -p tree && cp -r r2in/. tree/
           node pipeline/bin/materialize.mjs --product road-vs --dir tree --key-prefix "$KEY_PREFIX"
-          node pipeline/bin/materialize.mjs --product seed --dir tree --only road/vs/v1/static/
+          node pipeline/bin/materialize.mjs --product static --dir tree --only road/vs/v1/static/
           node pipeline/bin/local-remote.mjs tree
 
       - name: Save inputs
@@ -154,10 +147,23 @@ jobs:
           JOB_OUTCOME: ${{ job.status }}
         run: node pipeline/bin/cron-status.mjs road-vs
 
-      - name: Dry run — compare with the old line, then delete _dry/
-        if: always() && env.KEY_PREFIX == '_dry/'
+      - name: Dry run — what it wrote
+        if: always() && env.KEY_PREFIX != ''
+        run: node pipeline/bin/dry-snapshot.mjs --products road-vs --key-prefix "$KEY_PREFIX" --out "$RUNNER_TEMP/dry"
+
+      - name: Dry run — snapshot artifact (bin/dry-diff.mjs)
+        if: always() && env.KEY_PREFIX != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-road-vs-${{ github.run_id }}
+          path: ${{ runner.temp }}/dry
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Dry run — compare with the old line, then delete the dry copy
+        if: always() && env.KEY_PREFIX != ''
         run: |
           rc=0
-          node pipeline/bin/compare.mjs --products road-vs --key-prefix _dry/ || rc=$?
-          node pipeline/bin/drop.mjs --product road-vs --key-prefix _dry/
+          node pipeline/bin/compare.mjs --products road-vs --key-prefix "$KEY_PREFIX" || rc=$?
+          node pipeline/bin/drop.mjs --product road-vs --key-prefix "$KEY_PREFIX"
           exit $rc

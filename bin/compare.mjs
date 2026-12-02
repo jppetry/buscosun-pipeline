@@ -1,15 +1,13 @@
 #!/usr/bin/env node
-// compare --products seed,citytemp [--sample N] [--no-status] [--key-prefix _dry/ (products only)]
+// compare --products static,citytemp [--sample N] [--no-status] [--key-prefix _dry/ (products only)]
 // R2 line ↔ old line. Reads R2 through the public CDN (what the app would read) and the old line
 // through raw.githubusercontent.com at the current main/glacier SHA (anonymous, read-only).
-//   seed:     sha256 of R2 object == manifest sha; == old line's current bytes (drift is reported)
+//   static:   sha256 of R2 object == manifest sha; == old line's current bytes (drift is reported)
 //   products: every old-line key under the product prefixes exists in R2; per file a mode from
 //             products/<p>.json `compare`: `sha` (byte-identical) or a schema comparer (timestamps
 //             differ between the lines, design §12). Deviations listed in `compare.allow` pass.
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
-import { gunzipSync } from 'node:zlib';
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -17,21 +15,34 @@ import * as r2 from '../lib/r2.mjs';
 import * as manifest from '../lib/manifest.mjs';
 import { gitBlobSha } from '../lib/manifest.mjs';
 import { loadProduct, MUTABLE, globRe } from '../lib/cachePolicy.mjs';
-import { headSha, OLD_REPO } from '../lib/oldline.mjs';
+import { lsTree, oldLineUrl, rawUrl, reachable, warnUnreachable, UNREACHABLE } from '../lib/oldline.mjs';
 import { loadLedger, tierSig, holdingsVerdict, entryVerdict } from '../lib/ledger.mjs';
 import { relabelJudge } from '../lib/relabel.mjs';
+import { DEFAULT_IGNORE, strip, firstDiff, isDoc, parseDoc } from '../lib/docdiff.mjs';
 
 // Ledgers (lib/ledger.mjs) keep what the producers prune before compare runs: point holdings per run and tier, the
 // run-time inputs of glacier melt. Loaded once per name; a missing or unreadable ledger is empty.
 const ledgers = {};
 const ledger = (name) => (ledgers[name] ??= loadLedger(name).then((x) => x.doc).catch(() => ({ runs: {} })));
 
-const { values: a } = parseArgs({ options: { products: { type: 'string', default: 'seed' }, sample: { type: 'string', default: '0' }, 'no-status': { type: 'boolean', default: false }, 'key-prefix': { type: 'string', default: '' }, slots: { type: 'string', default: '3' }, full: { type: 'boolean', default: false }, dump: { type: 'string', default: '' } } });
+const { values: a } = parseArgs({ options: { products: { type: 'string', default: 'static' }, sample: { type: 'string', default: '0' }, 'no-status': { type: 'boolean', default: false }, 'key-prefix': { type: 'string', default: '' }, slots: { type: 'string', default: '3' }, full: { type: 'boolean', default: false }, dump: { type: 'string', default: '' } } });
 const KP = a['key-prefix'];
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const log = (m) => console.log(`[compare] ${m}`);
-const SHAS = { main: headSha('main'), glacier: headSha('glacier') };
+// The old line may be gone (or cut off, OLD_LINE_CUT): nothing to compare with — a warning, never red.
+const oldLine = reachable(['main', 'glacier']);
+if (!oldLine.ok) await unreachable(oldLine.why);
+const SHAS = oldLine.shas;
+async function unreachable(why) {
+  warnUnreachable('compare', why);
+  const doc = { schema: 1, checkedAt: new Date().toISOString(), oldLine: null, ok: true, skipped: UNREACHABLE, warn: [`${UNREACHABLE}: ${why}`], products: {} };
+  if (!a['no-status'] && !KP) await r2.put('_status/compare.json', JSON.stringify(doc, null, 1) + '\n', { contentType: 'application/json', cacheControl: MUTABLE });
+  log('nothing compared');
+  process.exit(0);
+}
 
+let oldFails = 0; // failed reads of the old line (not 404): decides at the end between a difference and „not reachable“
+const isOld = (url) => !!oldLineUrl(url);
 async function fetchBuf(url) {
   for (let i = 1; i <= 3; i++) {
     try {
@@ -39,35 +50,21 @@ async function fetchBuf(url) {
       if (res.status === 404) return null;
       if (res.ok) return Buffer.from(await res.arrayBuffer());
       if (res.status < 500 && res.status !== 429) throw new Error(`HTTP ${res.status}`);
-    } catch (e) { if (i === 3) throw e; }
+    } catch (e) { if (i === 3) { if (isOld(url)) oldFails++; throw e; } }
     await new Promise((r) => setTimeout(r, 1000 * i));
   }
+  if (isOld(url)) oldFails++;
   throw new Error(`fetch failed: ${url}`);
 }
-const oldUrl = (p, branch = 'main') => `https://raw.githubusercontent.com/jppetry/buscosun-data/${SHAS[branch]}/${p.split('/').map(encodeURIComponent).join('/')}`;
+const oldUrl = (p, branch = 'main') => rawUrl(SHAS[branch], p);
 const cdn = (p) => fetchBuf(r2.publicUrl(KP + p));
 
-/** Old-line tree under `prefixes`: { path: gitBlobSha1 } (tree only, blobless depth-1, no file contents). */
-function oldTree(prefixes, branch = 'main') {
-  const dir = mkdtempSync(join(tmpdir(), 'cmp-'));
-  const g = (args) => execFileSync('git', ['-c', 'credential.helper=', ...args], { cwd: dir, encoding: 'utf8', maxBuffer: 256 << 20, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
-  g(['init', '-q']);
-  g(['fetch', '-q', '--depth=1', '--filter=blob:none', OLD_REPO, SHAS[branch]]);
-  const out = {};
-  for (const line of g(['ls-tree', '-r', SHAS[branch], '--', ...prefixes.map((p) => p.replace(/\/$/, ''))]).split('\n')) {
-    const m = /^\d+ blob ([0-9a-f]{40})\t(.+)$/.exec(line);
-    if (m) out[m[2]] = m[1];
+/** Old-line tree under `prefixes`: { path: gitBlobSha1 }. Lost in the middle of a run: the same warning as at the start. */
+const treeDir = mkdtempSync(join(tmpdir(), 'cmp-'));
+async function oldTree(prefixes, branch = 'main') {
+  for (let i = 1; ; i++) {
+    try { return lsTree({ dir: join(treeDir, branch), sha: SHAS[branch], prefixes }); } catch (e) { if (i === 3) return unreachable(String(e.stderr || e.message).trim().split('\n')[0].slice(0, 160)); }
   }
-  return out;
-}
-
-/** Old-line key list under `prefixes` (tree only, blobless depth-1, no file contents). */
-function oldKeys(prefixes, branch = 'main') {
-  const dir = mkdtempSync(join(tmpdir(), 'cmp-'));
-  const g = (args) => execFileSync('git', ['-c', 'credential.helper=', ...args], { cwd: dir, encoding: 'utf8', maxBuffer: 64 << 20, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
-  g(['init', '-q']);
-  g(['fetch', '-q', '--depth=1', '--filter=blob:none', OLD_REPO, SHAS[branch]]);
-  return g(['ls-tree', '-r', '--name-only', SHAS[branch], '--', ...prefixes.map((p) => p.replace(/\/$/, ''))]).split('\n').filter(Boolean);
 }
 
 // Schema comparers: return { ok, note }. Never compare clock-dependent fields byte-wise.
@@ -95,26 +92,24 @@ const COMPARERS = {
   },
 };
 
-async function compareSeed(sample) {
-  const m = await manifest.load('seed');
-  const product = loadProduct('seed');
+async function compareStatic(sample) {
+  const m = await manifest.load('static');
+  if (!m) return { ok: false, note: 'no manifest' };
+  const product = loadProduct('static');
   let keys = Object.keys(m.files).sort();
   if (sample > 0) keys = keys.sort(() => Math.random() - 0.5).slice(0, sample);
-  const res = { checked: keys.length, match: 0, r2Bad: [], drift: [], driftOwned: [] };
-  const owner = (p) => Object.entries(product.ownedBy ?? {}).find(([pre]) => p.startsWith(pre))?.[1];
+  const res = { checked: keys.length, match: 0, r2Bad: [], drift: [] };
   const { errors } = await r2.parallel(keys, 16, async (p) => {
     const branch = product.branches.glacier.some((g) => p.startsWith(g)) ? 'glacier' : 'main';
     const [nb, ob] = await Promise.all([cdn(p), fetchBuf(oldUrl(p, branch))]);
     if (!nb || sha(nb) !== m.files[p][0]) return res.r2Bad.push(p);
-    // Old line changed the file since the seed SHA. For paths a cron product owns, that is expected
-    // until the product is ported (its bootstrap refreshes them); otherwise it is a real drift.
-    if (!ob || sha(ob) !== m.files[p][0]) { if (owner(p)) res.driftOwned.push(`${p} (${owner(p)})`); else res.drift.push(p); return; }
+    if (!ob || sha(ob) !== m.files[p][0]) { res.drift.push(p); return; } // the old line has another file: publish it to `static` or explain it
     res.match++;
   });
   for (const e of errors) res.r2Bad.push(`${e.item} (${e.error.message})`);
-  log(`seed: ${res.checked} checked, ${res.match} identical, ${res.r2Bad.length} wrong in R2, ${res.drift.length} changed in old line since seed, ${res.driftOwned.length} refreshed by their cron product (expected until ported)`);
+  log(`static: ${res.checked} checked, ${res.match} identical, ${res.r2Bad.length} wrong in R2, ${res.drift.length} other in the old line`);
   for (const p of [...res.r2Bad, ...res.drift].slice(0, 10)) log(`  ${p}`);
-  return { ...res, ok: res.r2Bad.length === 0 && res.drift.length === 0, r2Bad: res.r2Bad.slice(0, 50), drift: res.drift.slice(0, 50), driftOwned: res.driftOwned.slice(0, 50) };
+  return { ...res, ok: res.r2Bad.length === 0 && res.drift.length === 0, r2Bad: res.r2Bad.slice(0, 50), drift: res.drift.slice(0, 50) };
 }
 
 // Generic product compare (every cron product).
@@ -125,31 +120,11 @@ async function compareSeed(sample) {
 //     lines run minutes apart or retention ran at another moment) — reported, not a failure
 //   - slots only one line holds inside the other line's range, or fixed paths on one side only: missing → failure
 // `compareAllow` (glob → reason) in products/<p>.json turns a listed difference into an explained one (deviations.md).
-const DEFAULT_IGNORE = ['updatedAt', 'builtAt', 'generated', 'generatedAt', 'issuedAt', 'checkedAt', 'job', 'commit'];
 const seriesOf = (p) => {
   const slot = [];
   const series = p.split('/').map((s) => (/\d{8}/.test(s) ? (slot.push(s), '*') : s)).join('/');
   return slot.length ? { series, slot: slot.join('/') } : null;
 };
-function strip(v, ignore, unordered = false) {
-  // unordered: lists compared as multisets (producers that work items in parallel append in completion order)
-  if (Array.isArray(v)) { const a = v.map((x) => strip(x, ignore, unordered)); return unordered ? a.map((x) => JSON.stringify(x)).sort().map((x) => JSON.parse(x)) : a; }
-  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().filter((k) => !ignore.has(k)).map((k) => [k, strip(v[k], ignore, unordered)]));
-  return v;
-}
-function firstDiff(a, b, path = '') {
-  if (JSON.stringify(a) === JSON.stringify(b)) return null;
-  if (a && b && typeof a === 'object' && typeof b === 'object') {
-    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = firstDiff(a[k], b[k], `${path}.${k}`); if (d) return d; }
-  }
-  return `${path || '.'}: ${JSON.stringify(a)?.slice(0, 60)} vs ${JSON.stringify(b)?.slice(0, 60)}`;
-}
-// JSON documents, also gzipped and JSON Lines (road-vs forcing/state/shadow): compared by structure and values.
-const isDoc = (p) => /\.jsonl?(\.gz)?$/.test(p);
-function parseDoc(buf, p) {
-  const text = (p.endsWith('.gz') ? gunzipSync(buf) : buf).toString('utf8');
-  return /\.jsonl(\.gz)?$/.test(p) ? text.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)) : JSON.parse(text);
-}
 async function oldBuf(p, branch) { return fetchBuf(oldUrl(p, branch)); }
 async function r2Buf(p) { const o = await r2.get(KP + p); return o?.body ?? null; }
 
@@ -161,8 +136,9 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
   const allowAbs = Object.entries(product.compareAllowAbsent ?? {}).map(([g, why]) => [globRe(g), why]);
   const allowedAbsent = (p) => allowAbs.find(([re]) => re.test(p))?.[1] ?? allowed(p);
   // `compareAllowFields` {glob: {fields: [...], why}}: these keys (anywhere in the document) may differ for the stated reason;
-  // the document is explained only if it is equal without them — any other difference still counts.
-  const allowF = Object.entries(product.compareAllowFields ?? {}).map(([g, x]) => [globRe(g), new Set(x.fields), x.why]);
+  // the document is explained only if it is equal without them — any other difference still counts. `keyRe`: keys by pattern
+  // (obs/v1m: the stations of one network).
+  const allowF = Object.entries(product.compareAllowFields ?? {}).map(([g, x]) => [globRe(g), new Set(x.fields ?? []), x.why, x.keyRe ? new RegExp(x.keyRe) : null]);
   const ignore = new Set([...(product.compareIgnore ?? []), ...DEFAULT_IGNORE]);
   const res = { equal: 0, timingOnly: 0, explained: [], differ: [], missing: [], extra: [], rolled: { onlyOld: 0, onlyR2: 0 }, checked: 0 };
   const r2Keys = Object.keys(m.files);
@@ -288,8 +264,8 @@ export async function compareFiles(name, { product, m, old, branch = 'main', qui
     }
     const af = allowF.find(([re]) => re.test(label.split(' ')[0]));
     if (af) {
-      const ign2 = new Set([...ignore, ...af[1]]);
-      if (!firstDiff(strip(o, ign2, !!product.compareUnordered), strip(n, ign2, !!product.compareUnordered))) { res.explained.push(`${label} (${[...af[1]].join(', ')}: ${af[2]})`); return; }
+      const ign2 = { has: (k) => ignore.has(k) || af[1].has(k) || !!af[3]?.test(k) };
+      if (!firstDiff(strip(o, ign2, !!product.compareUnordered), strip(n, ign2, !!product.compareUnordered))) { res.explained.push(`${label} (${[...af[1], ...(af[3] ? [String(af[3])] : [])].join(', ')}: ${af[2]})`); return; }
     }
     const why = allowed(label.split(' ')[0]);
     (why ? res.explained : res.differ).push(why ? `${label} (${why})` : `${label} — ${d}`);
@@ -392,7 +368,7 @@ async function compareProduct(name) {
   const m = await manifest.load(name, KP);
   if (!m) return { ok: false, note: 'no manifest' };
   const branch = product.branch ?? 'main';
-  const old = oldTree(product.prefixes, branch);
+  const old = await oldTree(product.prefixes, branch);
   for (const ex of product.exclude ?? []) { const re = globRe(ex); for (const p of Object.keys(old)) if (re.test(p)) delete old[p]; }
   const r = await compareFiles(name, { product, m, old, branch });
   if (a.dump) dumpAll[name] = { differ: r.differ ?? [], missing: r.missing ?? [], explained: r.explained ?? [] };
@@ -422,7 +398,7 @@ const RADAR_SERIES = [
 async function compareRadar(nSlots) {
   const m = await manifest.load('radar', KP);
   if (!m) return { ok: false, note: 'no manifest' };
-  const old = oldTree(['radar', 'road/v1']);
+  const old = await oldTree(['radar', 'road/v1']);
   const classify = (p) => { for (const [re, ser, slot] of RADAR_SERIES) { const x = re.exec(p); if (x) return { series: ser(x), slot: slot ? slot(x) : x[1] }; } return null; };
   const bySeries = {};
   for (const [side, keys] of [['old', Object.keys(old)], ['r2', Object.keys(m.files)]]) for (const p of keys) {
@@ -492,8 +468,8 @@ async function compareObs() {
 }
 
 // --full: the whole key space of buscosun-data (main + glacier at the SHAs read at start) against R2. Every old-line path
-// is assigned to the product (or the seed) that owns it and compared with that product's rules; a path no product and no
-// seed covers is "unowned" and counts as missing. Infrastructure (.github/, scripts/, .gitattributes) never goes to R2.
+// is assigned to the product that owns it and compared with that product's rules; a path no product
+// covers is "unowned" and counts as missing. Infrastructure (.github/, scripts/, .gitattributes) never goes to R2.
 const INFRA = [/^\.github\//, /^scripts\//, /^\.gitattributes$/];
 async function compareFull() {
   const { readdirSync, readFileSync } = await import('node:fs');
@@ -501,27 +477,26 @@ async function compareFull() {
   const dir = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'products');
   const products = readdirSync(dir).filter((f) => f.endsWith('.json') && f !== 'live.json').map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')));
   const covers = (pre, x) => (pre.endsWith('/') ? x.startsWith(pre) : x === pre);
-  const trees = { main: oldTree(['.'], 'main'), glacier: oldTree(['glacier'], 'glacier') };
-  const seed = products.find((p) => p.name === 'seed');
-  const seedOwned = Object.keys(seed.ownedBy ?? {});
-  const seedHas = (p) => seed.prefixes.some((x) => covers(x, p)) && !seedOwned.some((o) => p.startsWith(o)) && !(seed.exclude ?? []).some((g) => globRe(g).test(p));
+  const trees = { main: await oldTree(['.'], 'main'), glacier: await oldTree(['glacier'], 'glacier') };
+  const stat = products.find((p) => p.name === 'static');
+  const statHas = (p) => stat.prefixes.some((x) => covers(x, p)) && !(stat.exclude ?? []).some((g) => globRe(g).test(p));
   const out = { totals: { old: 0, equal: 0, timingOnly: 0, explained: 0, differ: 0, missing: 0, rolled: 0 }, products: {}, unowned: [] };
   const assigned = new Set();
-  // seed (both branches): bytes vs the old tree
-  const sm = await manifest.load('seed');
-  const seedPaths = [...Object.keys(trees.main).filter(seedHas).map((p) => ['main', p]), ...Object.keys(trees.glacier).filter(seedHas).map((p) => ['glacier', p])];
+  // static (both branches): bytes vs the old tree
+  const sm = await manifest.load('static');
+  const statPaths = [...Object.keys(trees.main).filter(statHas).map((p) => ['main', p]), ...Object.keys(trees.glacier).filter(statHas).map((p) => ['glacier', p])];
   const sr = { equal: 0, differ: [], missing: [] };
-  await r2.parallel(seedPaths, 16, async ([b, p]) => {
+  await r2.parallel(statPaths, 16, async ([b, p]) => {
     assigned.add(`${b}:${p}`);
     if (!sm?.files[p]) return sr.missing.push(p);
     let g = sm.files[p][3];
     if (!g) { const o = await r2.get(p); g = o ? gitBlobSha(o.body) : null; }
     (g === trees[b][p] ? sr.equal++ : sr.differ.push(p));
   });
-  out.products.seed = { old: seedPaths.length, equal: sr.equal, differ: sr.differ.slice(0, 30), missing: sr.missing.slice(0, 30), nDiffer: sr.differ.length, nMissing: sr.missing.length };
-  Object.assign(out.totals, { old: out.totals.old + seedPaths.length, equal: out.totals.equal + sr.equal, differ: out.totals.differ + sr.differ.length, missing: out.totals.missing + sr.missing.length });
-  log(`full seed: ${seedPaths.length} old · ${sr.equal} equal · ${sr.differ.length} differ · ${sr.missing.length} missing`);
-  for (const product of products.filter((p) => p.name !== 'seed' && p.prefixes)) {
+  out.products.static = { old: statPaths.length, equal: sr.equal, differ: sr.differ.slice(0, 30), missing: sr.missing.slice(0, 30), nDiffer: sr.differ.length, nMissing: sr.missing.length };
+  Object.assign(out.totals, { old: out.totals.old + statPaths.length, equal: out.totals.equal + sr.equal, differ: out.totals.differ + sr.differ.length, missing: out.totals.missing + sr.missing.length });
+  log(`full static: ${statPaths.length} old · ${sr.equal} equal · ${sr.differ.length} differ · ${sr.missing.length} missing`);
+  for (const product of products.filter((p) => p.name !== 'static' && p.prefixes)) {
     const branch = product.branch ?? 'main';
     const ex = (product.exclude ?? []).map(globRe);
     const old = {};
@@ -555,7 +530,7 @@ async function compareFull() {
   }
   for (const b of ['main', 'glacier']) for (const p of Object.keys(trees[b])) if (!assigned.has(`${b}:${p}`) && !INFRA.some((re) => re.test(p))) out.unowned.push(`${b}:${p}`);
   out.totals.old += out.unowned.length; out.totals.missing += out.unowned.length;
-  // A path no product and no seed covers is a new output of the old line that the R2 line does not produce (e.g. obs/v1m,
+  // A path no product covers is a new output of the old line that the R2 line does not produce (e.g. obs/v1m,
   // buscosun-data 1cf9f11): an error of its own, by directory, in the report and as an annotation — never just a count.
   const unownedDirs = {};
   for (const x of out.unowned) { const d = x.split('/').slice(0, -1).slice(0, 3).join('/') || x; unownedDirs[d] = (unownedDirs[d] ?? 0) + 1; }
@@ -572,8 +547,16 @@ async function compareFull() {
 const dumpAll = {};
 const report = { schema: 1, checkedAt: new Date().toISOString(), oldLine: SHAS, products: {} };
 if (a.full) a.products = 'full';
-for (const p of a.products.split(',').filter(Boolean)) report.products[p] = p === 'full' ? await compareFull() :p === 'seed' ? await compareSeed(Number(a.sample)) : p === 'radar' ? await compareRadar(Number(a.slots)) : p === 'obs' ? await compareObs() : await compareProduct(p);
+try {
+  for (const p of a.products.split(',').filter(Boolean)) report.products[p] = p === 'full' ? await compareFull() :p === 'static' ? await compareStatic(Number(a.sample)) : p === 'radar' ? await compareRadar(Number(a.slots)) : p === 'obs' ? await compareObs() : await compareProduct(p);
+} catch (e) { if (!oldFails) throw e; await unreachable(`lost during the comparison: ${e.message.slice(0, 120)}`); }
 report.ok = Object.values(report.products).every((r) => r.ok);
+// Differences found while the old line went away are none: ask it once more.
+if (!report.ok) {
+  const again = reachable(['main']);
+  if (!again.ok) await unreachable(again.why);
+  if (oldFails && !(await fetch(rawUrl(again.shas.main, 'index.json'), { signal: AbortSignal.timeout(30_000) }).catch(() => null))?.ok) await unreachable(`${oldFails} reads failed`);
+}
 if (report.products.full) report.unowned = { ok: report.products.full.unownedOk, dirs: report.products.full.unownedDirs };
 if (a.dump) (await import('node:fs')).writeFileSync(a.dump, JSON.stringify(dumpAll, null, 1));
 // Dry runs keep their report under the scratch prefix (drop removes manifest keys only), so a red dry run can be read back.

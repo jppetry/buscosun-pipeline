@@ -11,10 +11,7 @@
   ],
   "immutable": [],
   "inputs": {
-    "point": "old line (buscosun-data main, sparse checkout) until point is ported",
-    "radar/img": "old line until radar is ported",
-    "ruc": "old line until ruc is ported",
-    "obs": "old line until obs is ported"
+    "point/, radar/img/v1/{rv,inca,rzc}/, ruc/v1/, obs/v1/, obs/v1m/": "R2 (bin/inputs.mjs)"
   },
   "compare": {
     "citytemp/v1/latest.json": "citytemp",

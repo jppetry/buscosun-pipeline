@@ -1,8 +1,8 @@
 # glacier-static — R2 line. As the old line's glacier-static.yml this job only VERIFIES (writes nothing): the glacier
 # contract and the static build named by glacier/v1/index.json, here on the R2 copy (main lines from their manifests,
-# the static build from the seed = branch `glacier`). Same cron minute as the old line.
+# the static build from the product `static`). Same cron minute as the old line.
 #
-# Switch: cron only with repo variable GLACIER_R2=1. Dispatch verifies the live R2 copy (needs the glacier bootstrap).
+# Switch: cron only with repo variable GLACIER_R2=1. Dispatch verifies the live R2 copy.
 name: glacier-static
 
 on:
@@ -13,6 +13,11 @@ on:
 concurrency:
   group: r2-glacier-publish-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
   cancel-in-progress: false
+
+env:
+  # OLD_LINE (lib/oldline.mjs): 0 = the old line is never read. Branches r2-cut/* = dry run with the old line cut off.
+  OLD_LINE: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '0' || vars.OLD_LINE }}
+  OLD_LINE_CUT: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '1' || '' }}
 
 permissions:
   contents: read
@@ -37,6 +42,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Old-line guard
+        run: node pipeline/bin/old-line-guard.mjs
 
       - name: Checkout producer (buscosun-web)
         uses: ./pipeline/.github/actions/checkout-web

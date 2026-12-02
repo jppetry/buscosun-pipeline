@@ -14,5 +14,6 @@ if (!m) { console.log(`[drop] nothing under ${kp} for ${a.product}`); process.ex
 const keys = [...new Set([...Object.keys(m.files), ...m.pendingDelete.map((e) => (Array.isArray(e) ? e[0] : e))])];
 const { errors } = await r2.parallel(keys, 16, (p) => r2.del(kp + p));
 if (errors.length) { console.error(`[drop] ${errors.length} deletes failed`); process.exit(1); }
+await r2.del(manifest.baseKey(a.product, kp));
 await r2.del(manifest.manifestKey(a.product, kp));
 console.log(`[drop] ${a.product}: deleted ${keys.length} keys + manifest under ${kp}`);

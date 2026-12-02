@@ -16,7 +16,7 @@ import { parseArgs } from 'node:util';
 import * as r2 from '../lib/r2.mjs';
 import * as manifest from '../lib/manifest.mjs';
 import { MUTABLE } from '../lib/cachePolicy.mjs';
-import { headSha, lsTree, rawUrl } from '../lib/oldline.mjs';
+import { lsTree, rawUrl, reachable, warnUnreachable, UNREACHABLE } from '../lib/oldline.mjs';
 import { loadLedger, saveLedger, prune, runMs, tierSig, stationsSig, entryVerdict } from '../lib/ledger.mjs';
 
 const { values: a } = parseArgs({ options: { 'keep-h': { type: 'string', default: '120' }, 'no-status': { type: 'boolean', default: false } } });
@@ -37,8 +37,14 @@ async function getJson(url) {
 }
 const r2Json = async (p) => { const o = await r2.get(p); return o ? JSON.parse(o.body.toString('utf8')) : null; };
 
-const sha = headSha('main');
-const old = lsTree({ dir: mkdtempSync(join(tmpdir(), 'pl-')), sha, prefixes: ['point'] });
+// Old line unreachable or gone: the R2 side is still recorded, the report carries a warning, nothing turns red for it.
+let gone = null, old = {};
+const oldLine = reachable(['main']);
+const sha = oldLine.ok ? oldLine.shas.main : null;
+try {
+  if (!oldLine.ok) throw new Error(oldLine.why);
+  old = lsTree({ dir: mkdtempSync(join(tmpdir(), 'pl-')), sha, prefixes: ['point'] });
+} catch (e) { gone = String(e.stderr || e.message).trim().split('\n')[0].slice(0, 160); warnUnreachable('point sources', gone); }
 const m = await manifest.load('point');
 if (!m) throw new Error('no point manifest');
 const docs = [...new Set([...Object.keys(old), ...Object.keys(m.files)])].filter((p) => RUN_DOC.test(p) || STN_DOC.test(p)).sort();
@@ -92,12 +98,12 @@ const newLosses = rows.filter((x) => x.verdict === 'r2-lost' && freshKeys.has(`$
 for (const x of newLosses) L.runs[x.run][x.tier].lossReported = now;
 await saveLedger(L, { etag });
 const count = (v) => rows.filter((x) => x.verdict === v).length;
-log(`old line @${sha.slice(0, 8)} · ${docs.length} run documents · ${fresh.length} tier records new/changed · ${removed} runs pruned`);
+log(`old line ${gone ? UNREACHABLE : `@${sha.slice(0, 8)}`} · ${docs.length} run documents · ${fresh.length} tier records new/changed · ${removed} runs pruned`);
 log(`last 24 h: ${rows.length} run×tier · same ${count('same')} · R2 more ${count('r2-more')} · R2 lost ${count('r2-lost')} · only old ${count('old-only')} · only R2 ${count('r2-only')}`);
 for (const x of rows.filter((r) => r.verdict === 'r2-lost')) log(`  R2 lost ${x.run} ${x.tier}: ${x.lost.join('; ')}${x.evidence ? ` (${x.evidence})` : ''}`);
 for (const x of newLosses) console.log(`::error title=point sources::R2 lost source files in ${x.run} ${x.tier}: ${x.lost.join('; ')}`);
 if (!a['no-status']) {
-  const status = { schema: 1, kind: 'point-sources', checkedAt: now, oldLine: sha, window: '24h', counts: { same: count('same'), r2More: count('r2-more'), r2Lost: count('r2-lost'), oldOnly: count('old-only'), r2Only: count('r2-only') }, newLosses: newLosses.map(({ run, tier, lost }) => ({ run, tier, lost })), rows };
+  const status = { schema: 1, kind: 'point-sources', checkedAt: now, oldLine: gone ? null : sha, ...(gone ? { warn: [`${UNREACHABLE}: ${gone}`] } : {}), window: '24h', counts: { same: count('same'), r2More: count('r2-more'), r2Lost: count('r2-lost'), oldOnly: count('old-only'), r2Only: count('r2-only') }, newLosses: newLosses.map(({ run, tier, lost }) => ({ run, tier, lost })), rows };
   await r2.put('_status/point-sources.json', JSON.stringify(status, null, 1) + '\n', { contentType: 'application/json', cacheControl: MUTABLE });
 }
 log(`Class A ${r2.stats.classA}, Class B ${r2.stats.classB}`);

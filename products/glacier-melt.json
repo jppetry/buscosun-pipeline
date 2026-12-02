@@ -48,8 +48,8 @@
     "glacier/v1/snowpack/20*.json": "carried state: each run continues the previous run's state (melt/state.json, snowpack/state.json, `state.source: carried`); once one run had other inputs, every later run starts from other carried values — the offsets fade over the 14-day window"
   },
   "inputs": {
-    "point/, ruc/, obs/v1/, obs/v1m/ (cube)": "R2 where the product is live, else the old line's checkout (bin/inputs.mjs); obs/v1 + obs/v1m since old line 14400e86 (29.11., GLACIER_OBS=shadow)",
-    "atmo/v1 (column, raw)": "HTTP cross-read, R2 once atmo is live (lib/data-base.mjs)",
+    "point/, ruc/v1/, obs/v1/, obs/v1m/ (cube)": "R2 (bin/inputs.mjs)",
+    "atmo/v1 (column, raw)": "HTTP cross-read, R2 (lib/data-base.mjs)",
     "run-time check": "bin/input-check.mjs: HTTP cross-reads (INPUT_LOG) and the cube against the old line, per run in _pipeline/ledger/glacier-melt.json"
   },
   "compareIgnore": [

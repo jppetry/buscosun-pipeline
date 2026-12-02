@@ -17,11 +17,16 @@ on:
         type: boolean
         default: true
   push:
-    branches: ['r2-dry/ruc']
+    branches: ['r2-dry/ruc', 'r2-cut/ruc']
 
 concurrency:
-  group: r2-ruc-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  group: r2-ruc-${{ github.event_name == 'schedule' && 'live' || startsWith(github.ref, 'refs/heads/r2-cut/') && 'cut' || 'manual' }}
   cancel-in-progress: false
+
+env:
+  # OLD_LINE (lib/oldline.mjs): 0 = the old line is never read. Branches r2-cut/* = dry run with the old line cut off.
+  OLD_LINE: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '0' || vars.OLD_LINE }}
+  OLD_LINE_CUT: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '1' || '' }}
 
 permissions:
   contents: read
@@ -32,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
+      KEY_PREFIX: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '_dry/cut/' || (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -54,6 +59,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Old-line guard
+        run: node pipeline/bin/old-line-guard.mjs
 
       - name: Checkout producer (buscosun-web)
         id: web
@@ -83,11 +91,9 @@ jobs:
           path: cache
           key: ruc-cells-v1
 
-      - name: Bootstrap from the old line (dry — always, under _dry/; live — only if R2 has no manifest yet)
-        if: steps.app.outputs.ready == '1'
-        run: |
-          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product ruc --key-prefix _dry/ --work "$RUNNER_TEMP/boot"
-          else node pipeline/bin/bootstrap.mjs --product ruc --if-missing --work "$RUNNER_TEMP/boot"; fi
+      - name: Dry run — start state, a copy of the live R2 product
+        if: steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
+        run: node pipeline/bin/bootstrap.mjs --product ruc --key-prefix "$KEY_PREFIX"
 
       - name: Restore store
         if: steps.app.outputs.ready == '1' && env.KEY_PREFIX == ''
@@ -146,10 +152,23 @@ jobs:
           JOB_OUTCOME: ${{ job.status }}
         run: node pipeline/bin/cron-status.mjs ruc
 
-      - name: Dry run — compare with the old line, then delete _dry/
-        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
+      - name: Dry run — what it wrote
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
+        run: node pipeline/bin/dry-snapshot.mjs --products ruc --key-prefix "$KEY_PREFIX" --out "$RUNNER_TEMP/dry"
+
+      - name: Dry run — snapshot artifact (bin/dry-diff.mjs)
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-ruc-${{ github.run_id }}
+          path: ${{ runner.temp }}/dry
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Dry run — compare with the old line, then delete the dry copy
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
         run: |
           rc=0
-          node pipeline/bin/compare.mjs --products ruc --key-prefix _dry/ || rc=$?
-          node pipeline/bin/drop.mjs --product ruc --key-prefix _dry/
+          node pipeline/bin/compare.mjs --products ruc --key-prefix "$KEY_PREFIX" || rc=$?
+          node pipeline/bin/drop.mjs --product ruc --key-prefix "$KEY_PREFIX"
           exit $rc

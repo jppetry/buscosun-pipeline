@@ -20,9 +20,16 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
 - `lib/r2.mjs` — SigV4 client (put/get/head/delete, retry, parallel), no dependencies
 - `lib/manifest.mjs` — per-product manifest `_pipeline/manifest/<p>.json`, tree hashing, diff
 - `lib/cachePolicy.mjs` — Content-Type / Cache-Control per path (`products/<p>.json` → `immutable`)
-- `lib/oldline.mjs` — anonymous, read-only sparse fetch of buscosun-data at a fixed SHA
+- `lib/oldline.mjs` — the one place that knows the old line (buscosun-data): the switch `OLD_LINE`, what counts as an
+  old-line address, and the anonymous, read-only access of the comparison tools
+- `bin/old-line-guard.mjs` — first step of every production job: with `OLD_LINE=0` git refuses the old line
+- `lib/data-base.mjs` — fetch preload of every producer: cross-reads of old-line addresses go to R2 (`products/live.json`);
+  with `OLD_LINE=0` any other old-line address ends the process (exit 86)
+- `bin/inputs.mjs`, `lib/inputs.mjs` — inputs of a producer from R2 (data → pointers → prune)
 - `bin/publish.mjs` — data → pointers → manifest → deletes of the previous run; skips unchanged files
-- `bin/seed.mjs`, `bin/bootstrap.mjs` — seed stage 1 / stage 2; `bin/materialize.mjs`; `bin/drop.mjs` (`_dry/`, `_test/` only)
+- `bin/bootstrap.mjs` — start state of a product (default: server-side copy of the R2 product, see "Recovery");
+  `bin/materialize.mjs`; `bin/drop.mjs` (`_dry/`, `_test/` only)
+- `bin/dry-snapshot.mjs`, `bin/dry-diff.mjs` — what a dry run wrote, and two such snapshots against each other
 - `bin/compare.mjs` — R2 (via CDN) ↔ old line; writes `_status/compare.json`. Daily 06:05 `--full` (compare.yml): a path
   no product owns is an error of its own (`unowned`, annotation per directory). `lib/relabel.mjs`: INCA slots the old
   line relabelled (also chains, proven against R2's previous slot) are explained
@@ -37,7 +44,7 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
   against the old line → `_pipeline/ledger/glacier-melt.json`; `compare` explains other melt values with it
 - `bin/drift.mjs`, `lib/drift.mjs` — daily (drift.yml): buscosun-data `.github/workflows/*.yml` and buscosun-web
   `scripts/**/workflow-*.yml` against `ledger/drift-baseline.json` (hashes per file and step); new/changed steps →
-  `_status/drift.json` ok:false, red. After porting: `node bin/drift.mjs --data <old checkout> --web <web checkout> --write`
+  `_status/drift.json` ok:false, red. After porting: `node bin/drift.mjs --web <web checkout> --write`
 - `bin/quiet.mjs` — runs a producer with summary-only output; full log AES-256-GCM-encrypted with secret `LOG_KEY` (artifact, 7 days), also written every 20 s while the producer runs (a job killed at its time limit keeps its log); `bin/decrypt-log.mjs` decrypts it locally
 - `bin/retry.sh` — up to 3 attempts for setup steps (point: `npm install`), never for producers
 - `lib/fetch-meter.mjs` — fetch preload: request meter, GeoSphere guard, 429 retries (`RETRY_429_HOSTS`), broken large
@@ -47,10 +54,31 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
 ## Local
 
 - `npm run r2:check` — S3 round trip under `_test/`, CDN cache and CORS headers
-- `npm run seed`, `npm run bootstrap -- --product <p>`, `npm run compare -- --products seed,citytemp`
+- `npm run bootstrap -- --product <p> --key-prefix _test/x/`, `npm run compare -- --products static,citytemp`
 - `npm test`
 
+## Static files
+
+`products/static.json` owns the files no cron writes (hand-built tables, climatologies, `glacier/v1/static/**`). New build:
+`node --env-file=.env bin/materialize.mjs --product static --dir t`, replace the files in `t`, then
+`bin/publish.mjs --product static --dir t`, then refresh the backup: `bin/bootstrap.mjs --product static --key-prefix _backup/`.
+
+## Recovery (without the old line)
+
+- **A product is broken or a file is lost:** run its workflow again — every cron product rebuilds its newest run from the
+  sources. History (older runs) grows back within the retention.
+- **The manifest is lost:** `bin/bootstrap.mjs --product <p> --from empty --key-prefix '' --live`, then run the producer.
+- **Static files and `road/v1/static/`** (no cron builds them) have a second copy under `_backup/`:
+  `bin/bootstrap.mjs --product static --from _backup/ --key-prefix '' --live` (radar: add `--only road/v1/static/`,
+  and stop the long run first: it keeps its manifest in memory).
+- Carried states (`glacier/v1/melt/state.json`, `snowpack/state.json`, `road/vs/v1/state.json.gz`, calibration): a producer
+  starts without them and needs its window (melt 14 days) to converge.
+
 ## Switches (repo variables)
+
+- `OLD_LINE` — `0`: production workflows never read buscosun-data, every attempt is an error. Empty: HTTP reads of paths
+  that are not in `products/live.json` still pass and are metered. Comparison tools are not affected; they report an
+  unreachable old line as a warning. Push to `r2-cut/<p>` = dry run under `_dry/cut/` with the old line cut off
 
 - `CITYTEMP_R2=1` — scheduled citytemp runs publish to R2 (dispatch/push to `r2-dry/citytemp` = dry run under `_dry/`)
 - `WEB_REF` — producer ref of buscosun-web (empty = `main`)

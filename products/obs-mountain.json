@@ -19,5 +19,30 @@
     "newestAgeMin",
     "oldestAgeMin"
   ],
-  "compareNote": "slotWrittenAt is the builtAt of each line's own glacier station slot (the lines write it seconds apart); the ages count from that moment"
+  "compareNote": "slotWrittenAt is the builtAt of each line's own glacier station slot (the lines write it seconds apart); the ages count from that moment",
+  "compareAllowFields": {
+    "obs/v1m/latest.json": {
+      "fields": [
+        "count"
+      ],
+      "keyRe": "^tirol:",
+      "why": "the Tirol network answers with newer readings per request and partly stamps them with the moment of the request; the lines read it ≈ 75 s apart (02.12.: 153 of 164 stations, the raw station file of the slot differs the same way). imis and bz must be equal"
+    },
+    "obs/v1m/held.json": {
+      "fields": [
+        "count"
+      ],
+      "keyRe": "^tirol:",
+      "why": "the Tirol network answers with newer readings per request and partly stamps them with the moment of the request; the lines read it ≈ 75 s apart (02.12.: 153 of 164 stations, the raw station file of the slot differs the same way). imis and bz must be equal"
+    },
+    "obs/v1m/status.json": {
+      "fields": [
+        "tirol",
+        "stations",
+        "readings",
+        "stampUnreliable"
+      ],
+      "why": "the Tirol network answers with newer readings per request and partly stamps them with the moment of the request; the lines read it ≈ 75 s apart (02.12.: 153 of 164 stations, the raw station file of the slot differs the same way). imis and bz must be equal"
+    }
+  }
 }

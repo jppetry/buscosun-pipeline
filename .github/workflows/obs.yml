@@ -2,14 +2,22 @@
 # at the end, watchdog every 20 min (obs-watchdog.yml), same poll slots per source.
 # obs-mirror.mjs runs from buscosun-web feat/r2-publish with PUBLISH_TARGET=r2: per change bin/r2-publish-cmd.mjs
 # uploads only files whose content changed (no jsDelivr purges). State obs/v1 comes from R2. Off: OBS_R2_KILL=1.
+# Dry runs: push to r2-dry/obs or r2-cut/obs — 12 min under _dry/, no successor, few GeoSphere requests.
 name: obs
 
 on:
   workflow_dispatch: {}
+  push:
+    branches: ['r2-dry/obs', 'r2-cut/obs']
 
 concurrency:
-  group: r2-obs
+  group: r2-obs${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '-cut' || startsWith(github.ref, 'refs/heads/r2-dry/') && '-dry' || '' }}
   cancel-in-progress: false
+
+env:
+  # OLD_LINE (lib/oldline.mjs): 0 = the old line is never read. Branches r2-cut/* = dry run with the old line cut off.
+  OLD_LINE: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '0' || vars.OLD_LINE }}
+  OLD_LINE_CUT: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '1' || '' }}
 
 permissions:
   contents: read
@@ -21,6 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     env:
+      KEY_PREFIX: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '_dry/cut/' || startsWith(github.ref, 'refs/heads/r2-dry/') && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -36,6 +45,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Old-line guard
+        run: node pipeline/bin/old-line-guard.mjs
+
       - name: Checkout producer (buscosun-web)
         uses: ./pipeline/.github/actions/checkout-web
         with:
@@ -46,9 +58,13 @@ jobs:
             scripts/obs
             package.json
 
+      - name: Dry run — start state, a copy of the live R2 product
+        if: env.KEY_PREFIX != ''
+        run: node pipeline/bin/bootstrap.mjs --product obs --key-prefix "$KEY_PREFIX"
+
       - name: Prepare (state from R2, self-test)
         run: |
-          node pipeline/bin/materialize.mjs --product obs --dir tree
+          node pipeline/bin/materialize.mjs --product obs --dir tree --key-prefix "$KEY_PREFIX"
           mkdir -p "$RUNNER_TEMP/store"
           if [ -d tree/obs/v1 ]; then cp -r tree/obs/v1/. "$RUNNER_TEMP/store/"; fi
           node app/scripts/obs/obs-mirror.mjs --self-test | tail -1
@@ -58,16 +74,39 @@ jobs:
           PUBLISH_TARGET: r2
           R2_PUBLISH_CMD: ${{ github.workspace }}/pipeline/bin/r2-publish-cmd.mjs
           R2_STATE_DIR: ${{ runner.temp }}/r2-state
-          GEOSPHERE_MAX_PER_H: ${{ vars.OBS_R2_GEOSPHERE_MAX_PER_H || '80' }}
+          R2_KEY_PREFIX: ${{ env.KEY_PREFIX }}
+          RUN_MIN: ${{ env.KEY_PREFIX == '' && '340' || '12' }}
+          GEOSPHERE_MAX_PER_H: ${{ env.KEY_PREFIX != '' && '8' || vars.OBS_R2_GEOSPHERE_MAX_PER_H || '80' }}
           METER_LOG: ${{ runner.temp }}/meter.log
-          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs
+          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs --import=${{ github.workspace }}/pipeline/lib/data-base.mjs
           LOG_KEY: ${{ secrets.LOG_KEY }}
         run: |
           node pipeline/bin/quiet.mjs --label obs --log-out "$RUNNER_TEMP/producer.log.enc" -- \
-            node app/scripts/obs/obs-mirror.mjs --store="$RUNNER_TEMP/store" --repo=tree --push --minutes=340
+            node app/scripts/obs/obs-mirror.mjs --store="$RUNNER_TEMP/store" --repo=tree --push --minutes="$RUN_MIN"
+
+      - name: Dry run — what it wrote
+        if: always() && env.KEY_PREFIX != ''
+        run: node pipeline/bin/dry-snapshot.mjs --products obs --key-prefix "$KEY_PREFIX" --out "$RUNNER_TEMP/dry"
+
+      - name: Dry run — snapshot artifact (bin/dry-diff.mjs)
+        if: always() && env.KEY_PREFIX != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-obs-${{ github.run_id }}
+          path: ${{ runner.temp }}/dry
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Dry run — compare with the old line, then delete the dry copy
+        if: always() && env.KEY_PREFIX != ''
+        run: |
+          rc=0
+          node pipeline/bin/compare.mjs --products obs --key-prefix "$KEY_PREFIX" || rc=$?
+          node pipeline/bin/drop.mjs --product obs --key-prefix "$KEY_PREFIX"
+          exit $rc
 
       - name: Final status
-        if: always()
+        if: always() && env.KEY_PREFIX == ''
         env:
           R2_STATE_DIR: ${{ runner.temp }}/r2-state
           METER_LOG: ${{ runner.temp }}/meter.log
@@ -83,7 +122,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Start successor
-        if: ${{ !cancelled() && vars.OBS_R2_KILL != '1' }}
+        if: ${{ !cancelled() && vars.OBS_R2_KILL != '1' && env.KEY_PREFIX == '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

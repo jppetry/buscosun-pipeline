@@ -1,7 +1,7 @@
 # sea — R2 line (pattern W). Same producers (main, as the old line clones main), same steps as the old line's sea.yml;
-# cron 2 min after the old line's (DMI answers 429 to the second caller in the same minute, deviations.md). The store (sea/v1) comes from R2: the sea manifest plus the seeded static catalogues; bin/publish.mjs
-# replaces sea-publish.mjs with its rules (products/sea.json). The cube (point/) still comes from the old line until
-# point is ported; HTTP cross-reads go to R2 where the input is live (lib/data-base.mjs).
+# cron 2 min after the old line's (DMI answers 429 to the second caller in the same minute, deviations.md). The store (sea/v1) comes from R2: the sea manifest plus the hand-built catalogues (product static); bin/publish.mjs
+# replaces sea-publish.mjs with its rules (products/sea.json). The cube (point/) comes from R2 (bin/inputs.mjs), HTTP
+# cross-reads too (lib/data-base.mjs).
 #
 # Switch: cron only with repo variable SEA_R2=1. Dispatch (default dry) and pushes to r2-dry/sea run a dry run under
 # _dry/ that is compared with the old line and then deleted.
@@ -17,11 +17,16 @@ on:
         type: boolean
         default: true
   push:
-    branches: ['r2-dry/sea']
+    branches: ['r2-dry/sea', 'r2-cut/sea']
 
 concurrency:
-  group: r2-sea-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  group: r2-sea-${{ github.event_name == 'schedule' && 'live' || startsWith(github.ref, 'refs/heads/r2-cut/') && 'cut' || 'manual' }}
   cancel-in-progress: false
+
+env:
+  # OLD_LINE (lib/oldline.mjs): 0 = the old line is never read. Branches r2-cut/* = dry run with the old line cut off.
+  OLD_LINE: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '0' || vars.OLD_LINE }}
+  OLD_LINE_CUT: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '1' || '' }}
 
 permissions:
   contents: read
@@ -32,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
+      KEY_PREFIX: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '_dry/cut/' || (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
       REPACK_BZIP2: '1'
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -55,6 +60,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Old-line guard
+        run: node pipeline/bin/old-line-guard.mjs
 
       - name: Checkout producer (buscosun-web)
         id: web
@@ -79,17 +87,15 @@ jobs:
           (cd "$RUNNER_TEMP/app" && npm install --no-save --no-audit --no-fund bz2@1 jsfive@0.4) > /dev/null
           echo "ready=1" >> "$GITHUB_OUTPUT"
 
-      - name: Bootstrap from the old line (dry — always, under _dry/; live — only if R2 has no manifest yet)
-        if: steps.app.outputs.ready == '1'
-        run: |
-          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product sea --key-prefix _dry/ --work "$RUNNER_TEMP/boot"
-          else node pipeline/bin/bootstrap.mjs --product sea --if-missing --work "$RUNNER_TEMP/boot"; fi
+      - name: Dry run — start state, a copy of the live R2 product
+        if: steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
+        run: node pipeline/bin/bootstrap.mjs --product sea --key-prefix "$KEY_PREFIX"
 
-      - name: Store from R2 (sea manifest + seeded static catalogues)
+      - name: Store from R2 (sea manifest + static catalogues)
         if: steps.app.outputs.ready == '1'
         run: |
           node pipeline/bin/materialize.mjs --product sea --dir tree --key-prefix "$KEY_PREFIX"
-          node pipeline/bin/materialize.mjs --product seed --dir tree --only sea/v1/static/
+          node pipeline/bin/materialize.mjs --product static --dir tree --only sea/v1/static/
           test -f tree/sea/v1/static/spots.json || { echo "sea/v1/static/spots.json missing"; exit 1; }
 
       # Every producer step as in the old line (same order, same continue-on-error), output via bin/quiet.mjs.
@@ -135,24 +141,10 @@ jobs:
           DUE=$(node -e "try{const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(j.due===true?'1':'')}catch{}" "$RUNNER_TEMP/ldue.json")
           echo "lakes due: ${DUE:-no}"; echo "due=$DUE" >> "$GITHUB_OUTPUT"
 
-      - name: Cube checkout (point/, old line until point is ported)
+      - name: Cube from R2 (bin/inputs.mjs)
         if: steps.due.outputs.run != '' || steps.wdue.outputs.t1 != '' || steps.ldue.outputs.due == '1'
         continue-on-error: true
-        uses: actions/checkout@v4
-        with:
-          repository: jppetry/buscosun-data
-          ref: main
-          path: oldcube
-          fetch-depth: 1
-          filter: blob:none
-          persist-credentials: false
-          sparse-checkout: point
-          sparse-checkout-cone-mode: true
-
-      - name: Cube from R2 where live (bin/inputs.mjs), else the old-line checkout
-        if: steps.due.outputs.run != '' || steps.wdue.outputs.t1 != '' || steps.ldue.outputs.due == '1'
-        continue-on-error: true
-        run: node pipeline/bin/inputs.mjs --dir cube --old oldcube --prefixes point/ --out "$RUNNER_TEMP/cube-inputs.json"
+        run: node pipeline/bin/inputs.mjs --dir cube --prefixes point/ --out "$RUNNER_TEMP/cube-inputs.json"
 
       - name: Field run
         id: field
@@ -239,9 +231,9 @@ jobs:
         env:
           WEB_SHA: ${{ steps.web.outputs.sha }}
         run: |
-          OLD_SHA="$(git -C cube rev-parse HEAD 2>/dev/null || echo none)"
+          CUBE=$([ -f cube/point/index.json ] && echo "R2 point" || echo none)
           NODE_OPTIONS="$PRELOAD" node pipeline/bin/publish.mjs --product sea --dir tree --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" \
-            --inputs "{\"web\":\"$WEB_SHA\",\"cube\":\"old line $OLD_SHA\"}"
+            --inputs "{\"web\":\"$WEB_SHA\",\"cube\":\"$CUBE\"}"
 
       - name: Field run failed
         if: steps.field.outcome == 'failure' || steps.text.outcome == 'failure' || steps.wind.outcome == 'failure' || steps.gauges.outcome == 'failure' || steps.dmi.outcome == 'failure' || steps.current.outcome == 'failure' || steps.lakes.outcome == 'failure'
@@ -255,10 +247,23 @@ jobs:
           JOB_OUTCOME: ${{ job.status }}
         run: node pipeline/bin/cron-status.mjs sea
 
-      - name: Dry run — compare with the old line, then delete _dry/
-        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX == '_dry/'
+      - name: Dry run — what it wrote
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
+        run: node pipeline/bin/dry-snapshot.mjs --products sea --key-prefix "$KEY_PREFIX" --out "$RUNNER_TEMP/dry"
+
+      - name: Dry run — snapshot artifact (bin/dry-diff.mjs)
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-sea-${{ github.run_id }}
+          path: ${{ runner.temp }}/dry
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Dry run — compare with the old line, then delete the dry copy
+        if: always() && steps.app.outputs.ready == '1' && env.KEY_PREFIX != ''
         run: |
           rc=0
-          node pipeline/bin/compare.mjs --products sea --key-prefix _dry/ || rc=$?
-          node pipeline/bin/drop.mjs --product sea --key-prefix _dry/
+          node pipeline/bin/compare.mjs --products sea --key-prefix "$KEY_PREFIX" || rc=$?
+          node pipeline/bin/drop.mjs --product sea --key-prefix "$KEY_PREFIX"
           exit $rc

@@ -8,6 +8,7 @@
 import { spawn } from 'node:child_process';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { renameSync, writeFileSync } from 'node:fs';
+import { oldLineOff, violations } from '../lib/oldline.mjs';
 
 const argv = process.argv.slice(2);
 const sep = argv.indexOf('--');
@@ -48,7 +49,10 @@ child.on('close', (code, signal) => {
   const text = Buffer.concat(chunks).toString('utf8');
   const lines = text.split('\n').filter((l) => l.trim()).length;
   const warn = text.split('\n').filter((l) => /\b(warn|error|fehl|nicht|failed)/i.test(l)).length;
-  const exit = code ?? (signal ? 128 : 1);
+  let exit = code ?? (signal ? 128 : 1);
+  // OLD_LINE=0: an attempt to read the old line is always an error, also when the producer (or a child of it) went on.
+  const bad = oldLineOff() ? violations() : [];
+  if (bad.length) { exit ||= 86; console.log(`::error::OLD_LINE=0: ${label} asked the old line for ${bad.length} path(s): ${bad.slice(0, 10).join(', ')}`); }
   if (lastLineOut) writeFileSync(lastLineOut, (Buffer.concat(outChunks).toString('utf8').split('\n').filter((l) => l.trim()).at(-1) ?? '') + '\n');
   const kept = saveLog();
   console.log(`[${label}] exit ${exit}${signal ? ` (${signal})` : ''} · ${((Date.now() - t0) / 1000).toFixed(1)} s · ${lines} log lines, ${warn} flagged · full log ${kept}`);

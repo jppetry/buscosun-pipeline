@@ -35,8 +35,7 @@
   },
   "slackSec": 300,
   "inputs": {
-    "road/fc/v1": "old line until road-fc is ported (refreshed at most every 120 s)",
-    "index.json, runs/": "old line until build is ported (refreshed at most every 120 s)"
+    "road/fc/v1/, index.json, runs/": "R2 (bin/inputs.mjs; refreshed during the run by bin/r2-publish-cmd.mjs, at most every 120 s)"
   },
   "compareIgnore": [
     "fetchedAtMs",

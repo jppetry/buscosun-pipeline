@@ -3,7 +3,7 @@
 # unchanged (main, as the old line clones main); publish-point.mjs (POINT_PUSH=1) pushes into a throw-away local remote
 # that holds the R2 state (bin/local-remote.mjs); POINT_CDN_SYNC=0 (no jsDelivr warm-up) and lib/data-base.mjs blocks
 # the remaining jsDelivr purge. The pushed tree goes to R2 with bin/publish.mjs. The repack index (root index.json)
-# comes through bin/inputs.mjs: R2 once build is live, else the old line.
+# comes from R2 (bin/inputs.mjs).
 #
 # Switch: crons only with repo variable POINT_R2=1. Dispatch (input dry, default true) and pushes to r2-dry/point run
 # under _dry/ (push: t1 only), compared with the old line and then deleted by the last job.
@@ -32,12 +32,12 @@ on:
         type: boolean
         default: true
   push:
-    branches: ['r2-dry/point']
+    branches: ['r2-dry/point', 'r2-cut/point']
 
 # One live job at a time (all tiers share the manifest): crons and a dispatch with dry=false use the same group. queue: max
 # — a waiting run is not replaced by the next one (default: one pending run), as a slow source can hold t2 for an hour.
 concurrency:
-  group: r2-point-${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry == 'false')) && 'live' || 'manual' }}
+  group: r2-point-${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry == 'false')) && 'live' || startsWith(github.ref, 'refs/heads/r2-cut/') && 'cut' || 'manual' }}
   cancel-in-progress: false
   queue: max
 
@@ -45,6 +45,9 @@ concurrency:
 # Job limits: t1 60, t2 90, t3 75, stations-s 30 min; normal is 11–16 / 9–27 / 6–8 / 2, on 02.12. (slow sources) t1 took
 # 32 min, t2 was cut at 60 min with 85–95 % of its DWD requests done, t3 at 40 min.
 env:
+  # OLD_LINE (lib/oldline.mjs): 0 = the old line is never read. Branches r2-cut/* = dry run with the old line cut off.
+  OLD_LINE: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '0' || vars.OLD_LINE }}
+  OLD_LINE_CUT: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '1' || '' }}
   RESUME_HOSTS: '^opendata\.dwd\.de$'
 
 permissions:
@@ -57,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
+      KEY_PREFIX: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '_dry/cut/' || (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -80,6 +83,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Old-line guard
+        run: node pipeline/bin/old-line-guard.mjs
+
       - name: Checkout producer (buscosun-web)
         id: web
         uses: ./pipeline/.github/actions/checkout-web
@@ -99,23 +105,9 @@ jobs:
           test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
           (cd "$RUNNER_TEMP/app" && bash "$GITHUB_WORKSPACE/pipeline/bin/retry.sh" npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
 
-      - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
-        uses: actions/checkout@v4
-        with:
-          repository: jppetry/buscosun-data
-          ref: main
-          path: old
-          fetch-depth: 1
-          filter: blob:none
-          persist-credentials: false
-          sparse-checkout: |
-            /index.json
-          sparse-checkout-cone-mode: false
-
-      - name: Bootstrap from the old line (dry — under _dry/, once per workflow run; live — only if R2 has no manifest yet)
-        run: |
-          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product point --key-prefix _dry/ --if-missing --work "$RUNNER_TEMP/boot"
-          else node pipeline/bin/bootstrap.mjs --product point --if-missing --work "$RUNNER_TEMP/boot"; fi
+      - name: Dry run — start state, a copy of the live R2 product (once per workflow run)
+        if: env.KEY_PREFIX != ''
+        run: node pipeline/bin/bootstrap.mjs --product point --key-prefix "$KEY_PREFIX" --if-missing
 
       - name: Restore point tree
         uses: actions/cache/restore@v4
@@ -126,12 +118,12 @@ jobs:
           key: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-${{ github.run_id }}-t1
           restore-keys: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-
 
-      - name: Tree (R2 + seeded manual files + inputs) as a clone of a local remote
+      - name: Tree (R2 + static files + inputs) as a clone of a local remote
         run: |
           rm -rf tree/.git tree.remote.git
           node pipeline/bin/materialize.mjs --product point --dir tree --key-prefix "$KEY_PREFIX" --only point/ --prune
-          node pipeline/bin/materialize.mjs --product seed --dir tree --only point/ --skip-owned
-          node pipeline/bin/inputs.mjs --dir tree --old old --prefixes index.json --out "$RUNNER_TEMP/inputs.json"
+          node pipeline/bin/materialize.mjs --product static --dir tree --only point/
+          node pipeline/bin/inputs.mjs --dir tree --prefixes index.json --out "$RUNNER_TEMP/inputs.json"
           node pipeline/bin/local-remote.mjs tree
 
       - name: Gate — shape of the point data
@@ -239,7 +231,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
+      KEY_PREFIX: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '_dry/cut/' || (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -262,6 +254,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Old-line guard
+        run: node pipeline/bin/old-line-guard.mjs
+
       - name: Checkout producer (buscosun-web)
         id: web
         uses: ./pipeline/.github/actions/checkout-web
@@ -281,23 +276,9 @@ jobs:
           test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
           (cd "$RUNNER_TEMP/app" && bash "$GITHUB_WORKSPACE/pipeline/bin/retry.sh" npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
 
-      - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
-        uses: actions/checkout@v4
-        with:
-          repository: jppetry/buscosun-data
-          ref: main
-          path: old
-          fetch-depth: 1
-          filter: blob:none
-          persist-credentials: false
-          sparse-checkout: |
-            /index.json
-          sparse-checkout-cone-mode: false
-
-      - name: Bootstrap from the old line (dry — under _dry/, once per workflow run; live — only if R2 has no manifest yet)
-        run: |
-          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product point --key-prefix _dry/ --if-missing --work "$RUNNER_TEMP/boot"
-          else node pipeline/bin/bootstrap.mjs --product point --if-missing --work "$RUNNER_TEMP/boot"; fi
+      - name: Dry run — start state, a copy of the live R2 product (once per workflow run)
+        if: env.KEY_PREFIX != ''
+        run: node pipeline/bin/bootstrap.mjs --product point --key-prefix "$KEY_PREFIX" --if-missing
 
       - name: Restore point tree
         uses: actions/cache/restore@v4
@@ -308,12 +289,12 @@ jobs:
           key: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-${{ github.run_id }}-t2
           restore-keys: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-
 
-      - name: Tree (R2 + seeded manual files + inputs) as a clone of a local remote
+      - name: Tree (R2 + static files + inputs) as a clone of a local remote
         run: |
           rm -rf tree/.git tree.remote.git
           node pipeline/bin/materialize.mjs --product point --dir tree --key-prefix "$KEY_PREFIX" --only point/ --prune
-          node pipeline/bin/materialize.mjs --product seed --dir tree --only point/ --skip-owned
-          node pipeline/bin/inputs.mjs --dir tree --old old --prefixes index.json --out "$RUNNER_TEMP/inputs.json"
+          node pipeline/bin/materialize.mjs --product static --dir tree --only point/
+          node pipeline/bin/inputs.mjs --dir tree --prefixes index.json --out "$RUNNER_TEMP/inputs.json"
           node pipeline/bin/local-remote.mjs tree
 
       - name: Gate — shape of the point data
@@ -440,7 +421,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
-      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
+      KEY_PREFIX: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '_dry/cut/' || (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -463,6 +444,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Old-line guard
+        run: node pipeline/bin/old-line-guard.mjs
+
       - name: Checkout producer (buscosun-web)
         id: web
         uses: ./pipeline/.github/actions/checkout-web
@@ -482,23 +466,9 @@ jobs:
           test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
           (cd "$RUNNER_TEMP/app" && bash "$GITHUB_WORKSPACE/pipeline/bin/retry.sh" npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
 
-      - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
-        uses: actions/checkout@v4
-        with:
-          repository: jppetry/buscosun-data
-          ref: main
-          path: old
-          fetch-depth: 1
-          filter: blob:none
-          persist-credentials: false
-          sparse-checkout: |
-            /index.json
-          sparse-checkout-cone-mode: false
-
-      - name: Bootstrap from the old line (dry — under _dry/, once per workflow run; live — only if R2 has no manifest yet)
-        run: |
-          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product point --key-prefix _dry/ --if-missing --work "$RUNNER_TEMP/boot"
-          else node pipeline/bin/bootstrap.mjs --product point --if-missing --work "$RUNNER_TEMP/boot"; fi
+      - name: Dry run — start state, a copy of the live R2 product (once per workflow run)
+        if: env.KEY_PREFIX != ''
+        run: node pipeline/bin/bootstrap.mjs --product point --key-prefix "$KEY_PREFIX" --if-missing
 
       - name: Restore point tree
         uses: actions/cache/restore@v4
@@ -509,12 +479,12 @@ jobs:
           key: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-${{ github.run_id }}-t3
           restore-keys: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-
 
-      - name: Tree (R2 + seeded manual files + inputs) as a clone of a local remote
+      - name: Tree (R2 + static files + inputs) as a clone of a local remote
         run: |
           rm -rf tree/.git tree.remote.git
           node pipeline/bin/materialize.mjs --product point --dir tree --key-prefix "$KEY_PREFIX" --only point/ --prune
-          node pipeline/bin/materialize.mjs --product seed --dir tree --only point/ --skip-owned
-          node pipeline/bin/inputs.mjs --dir tree --old old --prefixes index.json --out "$RUNNER_TEMP/inputs.json"
+          node pipeline/bin/materialize.mjs --product static --dir tree --only point/
+          node pipeline/bin/inputs.mjs --dir tree --prefixes index.json --out "$RUNNER_TEMP/inputs.json"
           node pipeline/bin/local-remote.mjs tree
 
       - name: Gate — shape of the point data
@@ -622,7 +592,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
+      KEY_PREFIX: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '_dry/cut/' || (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -645,6 +615,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Old-line guard
+        run: node pipeline/bin/old-line-guard.mjs
+
       - name: Checkout producer (buscosun-web)
         id: web
         uses: ./pipeline/.github/actions/checkout-web
@@ -663,23 +636,9 @@ jobs:
           test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
           (cd "$RUNNER_TEMP/app" && bash "$GITHUB_WORKSPACE/pipeline/bin/retry.sh" npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
 
-      - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
-        uses: actions/checkout@v4
-        with:
-          repository: jppetry/buscosun-data
-          ref: main
-          path: old
-          fetch-depth: 1
-          filter: blob:none
-          persist-credentials: false
-          sparse-checkout: |
-            /index.json
-          sparse-checkout-cone-mode: false
-
-      - name: Bootstrap from the old line (dry — under _dry/, once per workflow run; live — only if R2 has no manifest yet)
-        run: |
-          if [ "$KEY_PREFIX" = "_dry/" ]; then node pipeline/bin/bootstrap.mjs --product point --key-prefix _dry/ --if-missing --work "$RUNNER_TEMP/boot"
-          else node pipeline/bin/bootstrap.mjs --product point --if-missing --work "$RUNNER_TEMP/boot"; fi
+      - name: Dry run — start state, a copy of the live R2 product (once per workflow run)
+        if: env.KEY_PREFIX != ''
+        run: node pipeline/bin/bootstrap.mjs --product point --key-prefix "$KEY_PREFIX" --if-missing
 
       - name: Restore point tree
         uses: actions/cache/restore@v4
@@ -690,12 +649,12 @@ jobs:
           key: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-${{ github.run_id }}-stations-s
           restore-keys: point-tree-${{ env.KEY_PREFIX == '' && 'live' || 'dry' }}-
 
-      - name: Tree (R2 + seeded manual files + inputs) as a clone of a local remote
+      - name: Tree (R2 + static files + inputs) as a clone of a local remote
         run: |
           rm -rf tree/.git tree.remote.git
           node pipeline/bin/materialize.mjs --product point --dir tree --key-prefix "$KEY_PREFIX" --only point/ --prune
-          node pipeline/bin/materialize.mjs --product seed --dir tree --only point/ --skip-owned
-          node pipeline/bin/inputs.mjs --dir tree --old old --prefixes index.json --out "$RUNNER_TEMP/inputs.json"
+          node pipeline/bin/materialize.mjs --product static --dir tree --only point/
+          node pipeline/bin/inputs.mjs --dir tree --prefixes index.json --out "$RUNNER_TEMP/inputs.json"
           node pipeline/bin/local-remote.mjs tree
 
       - name: Gate — shape of the point data
@@ -773,6 +732,7 @@ jobs:
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       R2_BUCKET: ${{ vars.R2_BUCKET }}
       R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+      KEY_PREFIX: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '_dry/cut/' || '_dry/' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -780,9 +740,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Compare with the old line, then delete _dry/
+      - name: What it wrote
+        run: node bin/dry-snapshot.mjs --products point --key-prefix "$KEY_PREFIX" --out "$RUNNER_TEMP/dry"
+      - name: Snapshot artifact (bin/dry-diff.mjs)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-point-${{ github.run_id }}
+          path: ${{ runner.temp }}/dry
+          retention-days: 3
+          if-no-files-found: ignore
+      - name: Compare with the old line, then delete the dry copy
         run: |
           rc=0
-          node bin/compare.mjs --products point --key-prefix _dry/ || rc=$?
-          node bin/drop.mjs --product point --key-prefix _dry/
+          node bin/compare.mjs --products point --key-prefix "$KEY_PREFIX" || rc=$?
+          node bin/drop.mjs --product point --key-prefix "$KEY_PREFIX"
           exit $rc

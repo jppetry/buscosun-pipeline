@@ -7,11 +7,12 @@
 //   node --env-file=.env bin/point-watch.mjs [--no-status]      (locally GH_TOKEN may be unset: public repo, anonymous)
 import * as r2 from '../lib/r2.mjs';
 import { MUTABLE } from '../lib/cachePolicy.mjs';
+import { cutOff, rawUrl } from '../lib/oldline.mjs';
 import { judgePoint, jobConclusion, planCatchUp, CATCHUP_TIERS } from '../lib/pointwatch.mjs';
 
 const STATUS = '_status/point-watch.json';
 const REPO = process.env.GITHUB_REPOSITORY ?? 'jppetry/buscosun-pipeline';
-const OLD = 'https://raw.githubusercontent.com/jppetry/buscosun-data/main/point/index.json';
+const OLD = rawUrl('main', 'point/index.json');
 const RUNS = 16; // ≈ 8–10 h of scheduled point runs (one run per cron)
 const noStatus = process.argv.includes('--no-status');
 const gha = !!process.env.GITHUB_ACTIONS;
@@ -61,7 +62,7 @@ async function catchUp({ jobs, waiting }) {
 const now = Date.now();
 const [r2Idx, oldIdx, point, prev] = await Promise.all([
   soft('R2 point/index.json', () => getJson(`${r2.publicUrl('point/index.json')}?watch=${now}`)),
-  soft('old point/index.json', () => getJson(OLD)),
+  soft('old point/index.json', () => { if (cutOff()) throw new Error('cut off'); return getJson(OLD); }),
   soft('point.yml jobs', pointJobs),
   soft('previous verdict', async () => { const o = await r2.get(STATUS); return o ? JSON.parse(o.body) : null; }),
 ]);

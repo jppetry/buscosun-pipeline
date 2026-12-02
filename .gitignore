@@ -7,3 +7,4 @@ node_modules/
 # Internal docs, kept local only (know-how; this repo is public)
 docs/inventory.md
 docs/design.md
+docs/independence.md

@@ -30,9 +30,8 @@
     "run"
   ],
   "inputs": {
-    "point/": "old line (git, sparse) until point is ported",
-    "radar/img/v1/rv/, road/v1/": "R2 (radar live)",
-    "road/fc/v1/static/": "R2 seed"
+    "point/, radar/img/v1/rv/, road/v1/": "R2 (bin/inputs.mjs)",
+    "road/fc/v1/static/": "R2 (product static)"
   },
   "compareInputs": [
     "engine.runs",
