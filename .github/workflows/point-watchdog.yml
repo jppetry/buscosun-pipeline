@@ -1,7 +1,10 @@
 # point-watchdog — hourly health check of the R2 point line (bin/point-watch.mjs, rules in lib/pointwatch.mjs). Unlike the
-# obs/radar watchdogs it restarts nothing (point runs on crons); it turns red: R2 point/index.json older than 120 min,
+# obs/radar watchdogs it starts no long run (point runs on crons); it turns red: R2 point/index.json older than 120 min,
 # a tier behind the old line at two consecutive checks, or the last two scheduled runs of one point job failed.
 # 30.11.: publish-point failed 07:43–20:53 UTC, R2 point stood still ≈ 14 h and only the daily compare noticed.
+# Catch-up: a tier (t1, t2, t3) whose newest scheduled run failed or hit its time limit is started again ONCE (dispatch
+# tiers=<t>, dry=false, same queue as the crons), at most one per check, not if that run saw 429/503 and not while a point
+# run waits. Switch off: repo variable POINT_CATCHUP=0.
 # At :20 — after the :50 stations-s and :40/:30 t1/t2 publishes, before the next ones. No source calls; R2: 1 GET + 1 PUT.
 name: point-watchdog
 
@@ -12,7 +15,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 concurrency:
   group: point-watchdog
@@ -39,4 +42,4 @@ jobs:
       - name: Point line health
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node bin/point-watch.mjs
+        run: node bin/point-watch.mjs ${{ vars.POINT_CATCHUP != '0' && '--catch-up' || '' }}

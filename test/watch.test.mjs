@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { relabelJudge, prevSlot } from '../lib/relabel.mjs';
-import { judgePoint, STALE_MIN } from '../lib/pointwatch.mjs';
+import { judgePoint, jobConclusion, planCatchUp, throttled, STALE_MIN } from '../lib/pointwatch.mjs';
 
 // ── relabel ────────────────────────────────────────────────────────────────────────────────────────────────────────
 const DIR = 'radar/img/v1/inca';
@@ -78,6 +78,36 @@ test('point watch: R2 ahead of the old line is fine; behind state clears', () =>
   const v = judgePoint({ now: T('23:20'), r2: idx('2026-11-30T22:55:00Z', '2026113021'), old: idx('2026-11-30T22:42:00Z', '2026113018'), state: { behind: { t1: { oldRun: '2026113018', since: 'x', seen: 5 } } } });
   assert.equal(v.ok, true);
   assert.deepEqual(v.state.behind, {});
+});
+
+const cj = (name, conclusion, start, end, runId, live = 'schedule') => ({ name, conclusion, startedAt: `2026-11-30T${start}:00Z`, completedAt: end && `2026-11-30T${end}:00Z`, runId, live });
+const plan = (jobs, more = {}) => planCatchUp({ now: T('12:20'), jobs, waiting: 0, rows: { 1: { bad: { 'other 404': 2 } }, 2: {} }, ...more });
+
+test('catch-up: a failed or timed-out tier is started once; t1 before t3', () => {
+  const t3 = cj('t3', 'timed_out', '10:05', '10:45', 1);
+  assert.deepEqual(plan([t3]), { tier: 't3', runId: 1 });
+  assert.deepEqual(plan([t3, cj('t1', 'failure', '11:00', '11:30', 2)]), { tier: 't1', runId: 2 });
+  assert.equal(plan([t3, cj('t3', 'failure', '11:00', '11:30', 9, 'dispatch')]), null, 'one attempt, whatever its outcome');
+  assert.equal(plan([t3, cj('t3', null, '12:00', null, 9, 'dispatch')]), null, 'running');
+  assert.deepEqual(plan([t3, cj('t3', 'success', '08:00', '08:10', 9, 'dispatch')]), { tier: 't3', runId: 1 }, 'an older dispatch is no attempt');
+});
+
+test('catch-up: nothing after success, when a run waits, when throttled, unknown, too old or stopped by hand', () => {
+  const t3 = cj('t3', 'timed_out', '10:05', '10:45', 1);
+  assert.equal(plan([t3, cj('t3', 'success', '11:00', '11:10', 2)]), null);
+  assert.equal(plan([t3], { waiting: 1 }), null);
+  assert.equal(plan([t3], { rows: { 1: { bad: { 'dwd 503': 1 } } } }), null);
+  assert.equal(plan([t3], { rows: {} }), null);
+  assert.equal(plan([cj('t3', 'failure', '05:00', '05:30', 1)]), null);
+  assert.equal(plan([cj('t3', 'cancelled', '11:00', '11:05', 1)]), null);
+  assert.equal(plan([cj('stations-s', 'failure', '11:00', '11:30', 1)]), null);
+  assert.equal(throttled({ bad: { 'r2 PUT 503': 1 } }), false);
+});
+
+test('a cancelled job is a time limit hit only after a long run', () => {
+  const j = (min) => ({ conclusion: 'cancelled', started_at: '2026-12-02T10:00:00Z', completed_at: new Date(Date.parse('2026-12-02T10:00:00Z') + min * 60_000).toISOString() });
+  assert.equal(jobConclusion(j(40)), 'timed_out');
+  assert.equal(jobConclusion(j(3)), 'cancelled');
 });
 
 test('point watch: skipped and cancelled jobs do not count; unreadable R2 index is red', () => {

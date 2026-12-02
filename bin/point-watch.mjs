@@ -7,7 +7,7 @@
 //   node --env-file=.env bin/point-watch.mjs [--no-status]      (locally GH_TOKEN may be unset: public repo, anonymous)
 import * as r2 from '../lib/r2.mjs';
 import { MUTABLE } from '../lib/cachePolicy.mjs';
-import { judgePoint } from '../lib/pointwatch.mjs';
+import { judgePoint, jobConclusion, planCatchUp, CATCHUP_TIERS } from '../lib/pointwatch.mjs';
 
 const STATUS = '_status/point-watch.json';
 const REPO = process.env.GITHUB_REPOSITORY ?? 'jppetry/buscosun-pipeline';
@@ -24,25 +24,51 @@ const getJson = async (url, headers = {}) => {
 const soft = async (what, fn) => { try { return await fn(); } catch (e) { console.log(`${what}: ${e.message}`); return null; } };
 
 const gh = { accept: 'application/vnd.github+json', ...(process.env.GH_TOKEN ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {}) };
-async function scheduledJobs() {
-  const runs = await getJson(`https://api.github.com/repos/${REPO}/actions/workflows/point.yml/runs?event=schedule&status=completed&per_page=${RUNS}`, gh);
-  const out = [];
-  for (const run of runs.workflow_runs ?? []) {
-    const { jobs = [] } = await getJson(`https://api.github.com/repos/${REPO}/actions/runs/${run.id}/jobs`, gh);
-    for (const j of jobs) out.push({ name: j.name, conclusion: j.conclusion, completedAt: j.completed_at, runId: run.id });
+const API = `https://api.github.com/repos/${REPO}/actions`;
+// Jobs of the newest point runs. `live`: a cron run, or a dispatch that was no dry run (a dry run executes dry-compare).
+async function pointJobs() {
+  const runs = [];
+  for (const event of ['schedule', 'workflow_dispatch']) {
+    const { workflow_runs = [] } = await getJson(`${API}/workflows/point.yml/runs?event=${event}&per_page=${RUNS}`, gh);
+    runs.push(...workflow_runs);
   }
-  return out;
+  const jobs = [];
+  let waiting = 0;
+  for (const run of runs) {
+    if (['queued', 'pending', 'waiting', 'requested'].includes(run.status)) { waiting++; continue; }
+    const { jobs: list = [] } = await getJson(`${API}/runs/${run.id}/jobs`, gh);
+    const dry = list.some((j) => j.name === 'dry-compare' && j.conclusion !== 'skipped');
+    if (run.event === 'workflow_dispatch' && dry) continue;
+    for (const j of list) jobs.push({ name: j.name, conclusion: jobConclusion(j), startedAt: j.started_at, completedAt: j.completed_at, runId: run.id, live: run.event === 'schedule' ? 'schedule' : 'dispatch' });
+  }
+  return { jobs, waiting };
+}
+
+// Catch-up (only with --catch-up, i.e. the watchdog): starts at most one missed tier per check (rules: planCatchUp).
+async function catchUp({ jobs, waiting }) {
+  const rows = {};
+  for (const t of CATCHUP_TIERS) {
+    const doc = await soft(`point-${t}.json`, () => getJson(`${r2.publicUrl(`_status/point-${t}.json`)}?watch=${now}`));
+    for (const row of doc?.runs ?? []) if (jobs.some((j) => j.name === t && String(j.runId) === String(row.job))) rows[row.job] = row;
+  }
+  const plan = planCatchUp({ now, jobs, waiting, rows });
+  if (!plan) { console.log('[point-watch] catch-up: nothing to start'); return null; }
+  const res = await fetch(`${API}/workflows/point.yml/dispatches`, { method: 'POST', headers: { ...gh, 'content-type': 'application/json' }, body: JSON.stringify({ ref: 'main', inputs: { tiers: plan.tier, dry: 'false' } }) });
+  console.log(`[point-watch] catch-up: ${plan.tier} after failed run ${plan.runId} — dispatch HTTP ${res.status}`);
+  return { ...plan, at: new Date(now).toISOString(), http: res.status };
 }
 
 const now = Date.now();
-const [r2Idx, oldIdx, jobs, prev] = await Promise.all([
+const [r2Idx, oldIdx, point, prev] = await Promise.all([
   soft('R2 point/index.json', () => getJson(`${r2.publicUrl('point/index.json')}?watch=${now}`)),
   soft('old point/index.json', () => getJson(OLD)),
-  soft('point.yml jobs', scheduledJobs),
+  soft('point.yml jobs', pointJobs),
   soft('previous verdict', async () => { const o = await r2.get(STATUS); return o ? JSON.parse(o.body) : null; }),
 ]);
-const v = judgePoint({ now, r2: r2Idx, old: oldIdx, jobs: jobs ?? [], state: prev?.state ?? null });
-if (jobs === null) v.warn.push('point.yml job conclusions unreadable — failure rule not checked');
+const scheduled = (point?.jobs ?? []).filter((j) => j.live === 'schedule' && j.completedAt);
+const v = judgePoint({ now, r2: r2Idx, old: oldIdx, jobs: scheduled, state: prev?.state ?? null });
+const caught = point && process.argv.includes('--catch-up') ? await soft('catch-up', () => catchUp(point)) : null;
+if (!point) v.warn.push('point.yml job conclusions unreadable — failure rule not checked');
 
 const f = v.facts;
 console.log(`[point-watch] R2 published ${f.r2AgeMin ?? '?'} min ago · old line ${f.oldAgeMin ?? '?'} min ago · tiers ${Object.entries(f.tiers).map(([t, x]) => `${t} ${x.r2 ?? '—'}/${x.old ?? '—'}`).join(' ')} (R2/old)`);
@@ -52,7 +78,7 @@ for (const m of v.red) console.log(gha ? `::error title=point-watch::${m}` : `RE
 console.log(`[point-watch] ${v.ok ? 'ok' : `RED (${v.red.length})`}`);
 
 if (!noStatus) {
-  const doc = { schema: 1, checkedAt: new Date(now).toISOString(), ok: v.ok, red: v.red, warn: v.warn, facts: f, state: v.state, job: process.env.GITHUB_RUN_ID ?? 'local' };
+  const doc = { schema: 1, checkedAt: new Date(now).toISOString(), ok: v.ok, red: v.red, warn: v.warn, facts: f, state: v.state, catchUp: caught ?? prev?.catchUp ?? null, job: process.env.GITHUB_RUN_ID ?? 'local' };
   await r2.put(STATUS, JSON.stringify(doc, null, 1) + '\n', { contentType: 'application/json', cacheControl: MUTABLE });
 }
 process.exit(v.ok ? 0 : 1);

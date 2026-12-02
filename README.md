@@ -28,7 +28,8 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
   line relabelled (also chains, proven against R2's previous slot) are explained
 - `bin/point-watch.mjs`, `lib/pointwatch.mjs` — hourly :20 (point-watchdog.yml): red when R2 `point/index.json` is older
   than 120 min, a tier is behind the old line at two consecutive checks, or one point job failed in its last two
-  scheduled runs; `_status/point-watch.json`
+  scheduled runs; `_status/point-watch.json`. With `--catch-up` (the workflow, unless `POINT_CATCHUP=0`): a failed or
+  timed-out t1/t2/t3 is dispatched once more, at most one per check, not after 429/503
 - `lib/ledger.mjs`, `bin/point-ledger.mjs` — hourly (ledger.yml) source holdings of every point run and tier of both
   lines in `_pipeline/ledger/point.json` (the producers prune t1 after 9 h); `_status/point-sources.json` = last 24 h,
   red when R2 lost source files. `ledger/point-recorded.json` = holdings measured before the ledger existed
