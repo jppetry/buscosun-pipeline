@@ -34,9 +34,18 @@ on:
   push:
     branches: ['r2-dry/point']
 
+# One live job at a time (all tiers share the manifest): crons and a dispatch with dry=false use the same group. queue: max
+# — a waiting run is not replaced by the next one (default: one pending run), as a slow source can hold t2 for an hour.
 concurrency:
-  group: r2-point-${{ github.event_name == 'schedule' && 'live' || 'manual' }}
+  group: r2-point-${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry == 'false')) && 'live' || 'manual' }}
   cancel-in-progress: false
+  queue: max
+
+# Broken DWD downloads (≥ 5 MB, e.g. MOSMIX-S) are continued with Range instead of failing the job (lib/fetch-meter.mjs).
+# Job limits: t1 60, t2 90, t3 75, stations-s 30 min; normal is 11–16 / 9–27 / 6–8 / 2, on 02.12. (slow sources) t1 took
+# 32 min, t2 was cut at 60 min with 85–95 % of its DWD requests done, t3 at 40 min.
+env:
+  RESUME_HOSTS: '^opendata\.dwd\.de$'
 
 permissions:
   contents: read
@@ -46,7 +55,7 @@ jobs:
     if: >-
       (github.event_name == 'schedule' && github.event.schedule == '40 1,4,7,10,13,16,19,22 * * *' && vars.POINT_R2 == '1') || (github.event_name == 'workflow_dispatch' && (github.event.inputs.tiers == 'all' || github.event.inputs.tiers == 't1')) || github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -88,7 +97,7 @@ jobs:
       - name: Producer dependency
         run: |
           test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
-          (cd "$RUNNER_TEMP/app" && npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
+          (cd "$RUNNER_TEMP/app" && bash "$GITHUB_WORKSPACE/pipeline/bin/retry.sh" npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
 
       - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
         uses: actions/checkout@v4
@@ -228,7 +237,7 @@ jobs:
     if: >-
       always() && ((github.event_name == 'schedule' && github.event.schedule == '30 4,10,16,22 * * *' && vars.POINT_R2 == '1') || (github.event_name == 'workflow_dispatch' && (github.event.inputs.tiers == 'all' || github.event.inputs.tiers == 't2')))
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -270,7 +279,7 @@ jobs:
       - name: Producer dependency
         run: |
           test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
-          (cd "$RUNNER_TEMP/app" && npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
+          (cd "$RUNNER_TEMP/app" && bash "$GITHUB_WORKSPACE/pipeline/bin/retry.sh" npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
 
       - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
         uses: actions/checkout@v4
@@ -429,7 +438,7 @@ jobs:
     if: >-
       always() && ((github.event_name == 'schedule' && github.event.schedule == '55 9,21 * * *' && vars.POINT_R2 == '1') || (github.event_name == 'workflow_dispatch' && (github.event.inputs.tiers == 'all' || github.event.inputs.tiers == 't3')))
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     env:
       KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -471,7 +480,7 @@ jobs:
       - name: Producer dependency
         run: |
           test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
-          (cd "$RUNNER_TEMP/app" && npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
+          (cd "$RUNNER_TEMP/app" && bash "$GITHUB_WORKSPACE/pipeline/bin/retry.sh" npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
 
       - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
         uses: actions/checkout@v4
@@ -611,7 +620,7 @@ jobs:
     if: >-
       always() && ((github.event_name == 'schedule' && github.event.schedule == '50 0,1,2,3,5,6,7,8,9,11,12,13,14,15,17,18,19,20,21,23 * * *' && vars.POINT_R2 == '1') || (github.event_name == 'workflow_dispatch' && (github.event.inputs.tiers == 'all' || github.event.inputs.tiers == 'stations-s')))
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry != 'false')) && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -652,7 +661,7 @@ jobs:
       - name: Producer dependency
         run: |
           test -f "$RUNNER_TEMP/app/QUELLENMATRIX.md" || { echo "QUELLENMATRIX.md missing"; exit 1; }
-          (cd "$RUNNER_TEMP/app" && npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
+          (cd "$RUNNER_TEMP/app" && bash "$GITHUB_WORKSPACE/pipeline/bin/retry.sh" npm install --no-save --no-audit --no-fund bz2@1) > /dev/null
 
       - name: Inputs from the old line (root index.json, read-only; used while build is not live on R2)
         uses: actions/checkout@v4

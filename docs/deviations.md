@@ -20,6 +20,7 @@ In `compare` freigegeben über `volatile` in `products/<p>.json`.
 
 | Produkt | Was | Warum |
 |---|---|---|
+| point | Abgebrochene DWD-Downloads ab 5 MB werden mit `Range`/`If-Range` fortgesetzt (`RESUME_HOSTS`, höchstens 4 Anfragen je Download, keine nach 429/503); `npm install` bis zu 3×; Zeitlimits t1 60, t2 90, t3 75, stations-s 30 min; `queue: max` | 02.12.: MOSMIX-S 3× gescheitert (alte Linie im 16-Uhr-Lauf: `other side closed` nach 31,3 von ≈ 34,8 MB), t2 und t3 am Zeitlimit, `npm` 404. Gleiche Bytes; nach einem langsamen Lauf kann R2 eine Stufe haben, die der alten Linie fehlt |
 | alle | Upload nur bei geändertem sha256 gegenüber dem Manifest; ändert sich gar nichts, kein PUT (auch kein Manifest) | spart Class A; die alte Linie committet ohnehin nur Änderungen |
 | alle | Eigener Produktbaum kommt aus R2 (Manifest, sha-geprüft) statt aus dem Git-Checkout | kein Git als Speicher; bei citytemp 2 GETs |
 | alle | Feste Pfade inkl. `*/static/**` mit `max-age=30` statt der in `design.md` §6 genannten 300 s | `CLAUDE.md` Regel 8 kennt nur 30 s und immutable; pfad-eindeutige Builds (`glacier/v1/static/<build>/**`, `glacier/v1/snow/static/{cells,clim}/<build>…`) sind immutable |

@@ -7,7 +7,7 @@
 // used for control flow such as a due run id) to a file; it is not printed.
 import { spawn } from 'node:child_process';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { renameSync, writeFileSync } from 'node:fs';
 
 const argv = process.argv.slice(2);
 const sep = argv.indexOf('--');
@@ -24,6 +24,25 @@ const t0 = Date.now();
 const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
 child.stdout.on('data', (b) => { chunks.push(b); outChunks.push(b); });
 child.stderr.on('data', (b) => chunks.push(b));
+
+// The encrypted log is also written while the producer runs (every QUIET_SAVE_SEC, default 20 s): a job that hits its
+// time limit is killed without a chance to finish, and its log is the one that is needed.
+const key = process.env.LOG_KEY;
+let savedChunks = 0;
+function saveLog() {
+  if (!key || !logOut) return 'discarded';
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', createHash('sha256').update(key).digest(), iv);
+  const enc = Buffer.concat([c.update(Buffer.concat(chunks)), c.final()]);
+  writeFileSync(`${logOut}.tmp`, Buffer.concat([Buffer.from('BSL1'), iv, c.getAuthTag(), enc]));
+  renameSync(`${logOut}.tmp`, logOut);
+  savedChunks = chunks.length;
+  return 'encrypted';
+}
+setInterval(() => { if (chunks.length > savedChunks) { try { saveLog(); } catch { /* the final write reports */ } } },
+  Number(process.env.QUIET_SAVE_SEC || 20) * 1000).unref();
+for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => child.kill(s));
+
 child.on('error', (e) => { console.log(`[${label}] could not start (${e.code ?? 'error'})`); process.exit(1); });
 child.on('close', (code, signal) => {
   const text = Buffer.concat(chunks).toString('utf8');
@@ -31,15 +50,7 @@ child.on('close', (code, signal) => {
   const warn = text.split('\n').filter((l) => /\b(warn|error|fehl|nicht|failed)/i.test(l)).length;
   const exit = code ?? (signal ? 128 : 1);
   if (lastLineOut) writeFileSync(lastLineOut, (Buffer.concat(outChunks).toString('utf8').split('\n').filter((l) => l.trim()).at(-1) ?? '') + '\n');
-  const key = process.env.LOG_KEY;
-  let kept = 'discarded';
-  if (key && logOut) {
-    const iv = randomBytes(12);
-    const c = createCipheriv('aes-256-gcm', createHash('sha256').update(key).digest(), iv);
-    const enc = Buffer.concat([c.update(text, 'utf8'), c.final()]);
-    writeFileSync(logOut, Buffer.concat([Buffer.from('BSL1'), iv, c.getAuthTag(), enc]));
-    kept = 'encrypted';
-  }
+  const kept = saveLog();
   console.log(`[${label}] exit ${exit}${signal ? ` (${signal})` : ''} · ${((Date.now() - t0) / 1000).toFixed(1)} s · ${lines} log lines, ${warn} flagged · full log ${kept}`);
   process.exit(exit);
 });

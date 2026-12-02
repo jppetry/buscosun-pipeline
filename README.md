@@ -37,7 +37,10 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
 - `bin/drift.mjs`, `lib/drift.mjs` — daily (drift.yml): buscosun-data `.github/workflows/*.yml` and buscosun-web
   `scripts/**/workflow-*.yml` against `ledger/drift-baseline.json` (hashes per file and step); new/changed steps →
   `_status/drift.json` ok:false, red. After porting: `node bin/drift.mjs --data <old checkout> --web <web checkout> --write`
-- `bin/quiet.mjs` — runs a producer with summary-only output; full log AES-256-GCM-encrypted with secret `LOG_KEY` (artifact, 7 days); `bin/decrypt-log.mjs` decrypts it locally
+- `bin/quiet.mjs` — runs a producer with summary-only output; full log AES-256-GCM-encrypted with secret `LOG_KEY` (artifact, 7 days), also written every 20 s while the producer runs (a job killed at its time limit keeps its log); `bin/decrypt-log.mjs` decrypts it locally
+- `bin/retry.sh` — up to 3 attempts for setup steps (point: `npm install`), never for producers
+- `lib/fetch-meter.mjs` — fetch preload: request meter, GeoSphere guard, 429 retries (`RETRY_429_HOSTS`), broken large
+  downloads continued with Range (`RESUME_HOSTS`; point: DWD)
 - `.github/actions/checkout-web` — the only way buscosun-web is read
 
 ## Local
