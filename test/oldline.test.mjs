@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { OLD_NAME, oldLineUrl, oldLineOff, requireDevOldLine, rawUrl, jsdelivrUrl, violations, noteViolation, UNREACHABLE } from '../lib/oldline.mjs';
 import { ownerOf, syncInputs, loadLive, loadProducts, covers } from '../lib/inputs.mjs';
-import { diffRuns } from '../lib/drydiff.mjs';
+import { diffRuns, pairRuns } from '../lib/drydiff.mjs';
 import { withoutSide } from '../lib/drift.mjs';
 import { mergeFiles } from '../bin/bootstrap.mjs';
 
@@ -115,6 +115,7 @@ test('inputs: data before pointers, prune last, same manifests → nothing read 
   mkdirSync(join(dir, 'a')); writeFileSync(join(dir, 'a/stale.bin'), 'x');
   const r = await syncInputs(['a/'], dir, opt);
   assert.deepEqual(calls, ['a/hand.json', 'a/1.bin', 'a/index.json']);
+  assert.deepEqual(r.stamps, { p: 'u1' });
   assert.equal(r.pruned, 1); assert.deepEqual(readdirSync(join(dir, 'a')).sort(), ['1.bin', 'hand.json', 'index.json']);
   assert.equal((await syncInputs(['a/'], dir, { ...opt, known: r.updated })).unchanged, true);
   assert.equal(calls.length, 3);
@@ -168,6 +169,17 @@ test('dry runs of the same cycle: clock fields pass, values and one-sided files 
   assert.deepEqual([eq.checked, eq.equal, eq.clock, eq.differ.length, eq.sameBase], [2, 1, 1, 0, true]);
   const ne = diffRuns(a, run({ 'x/a.json': ['2', 1] }), { bytesA: by({ 'x/a.json': '{"v":1}' }), bytesB: by({ 'x/a.json': '{"v":2}' }) });
   assert.equal(ne.differ.length, 1); assert.deepEqual(ne.onlyA, ['x/b.bin']);
+});
+
+test('dry runs: run directories named after the minute are paired', () => {
+  const specs = { dir: 'r/v1', re: '^\\d{4}$' };
+  assert.deepEqual(pairRuns(['r/v1/2114/a', 'r/v1/index.json'], ['r/v1/2113/a', 'r/v1/index.json'], specs), { 'r/v1/2113/a': 'r/v1/2114/a' });
+  assert.deepEqual(pairRuns(['r/v1/2114/a'], ['r/v1/2114/a'], specs), {});
+  const mk = (run) => ({ base: {}, files: { [`r/v1/${run}/a.json`]: [run, 1] } });
+  const by = (v) => (f) => (f.endsWith('a.json') ? Buffer.from(JSON.stringify({ v, ms: Math.random() })) : null);
+  const run = (v) => diffRuns(mk('2114'), mk('2113'), { product: { compareRunPairs: specs }, bytesA: by(1), bytesB: by(v) });
+  assert.equal(run(1).clock, 1);
+  assert.equal(run(2).differ.length, 1);
 });
 
 test('drift: without the old line only the buscosun-web side is compared', () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // inputs --dir <tree> --prefixes a/,b/ [--out <inputs.json>]
 // Cross-product inputs of a producer, only from R2 (lib/inputs.mjs). A prefix R2 does not serve, a missing manifest or an
-// unreadable file fails the step. --out gets `{ "<prefix>": "R2 <product>" }` for the manifest's `inputs`.
+// unreadable file fails the step. --out gets `{ "<prefix>": "R2 <product>@<manifest time>" }` for the manifest's `inputs`.
 import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { syncInputs } from '../lib/inputs.mjs';
@@ -21,5 +21,5 @@ try {
   }
   for (const [pre, owner] of Object.entries(r.owners)) console.log(`[inputs] ${pre}: R2 (${owner})`);
   console.log(`[inputs] ${r.files} files (${r.staticFiles} static), ${r.reused} reused, ${r.fetched} fetched, ${r.pruned} stale removed`);
-  if (a.out) writeFileSync(a.out, JSON.stringify(Object.fromEntries(Object.entries(r.owners).map(([pre, o]) => [pre, `R2 ${o}`]))));
+  if (a.out) writeFileSync(a.out, JSON.stringify(Object.fromEntries(Object.entries(r.owners).map(([pre, o]) => [pre, `R2 ${o}@${r.stamps[o]}`]))));
 } catch (e) { console.error(`[inputs] ${e.message}`); process.exit(1); }
