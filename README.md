@@ -79,6 +79,9 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
 - `OLD_LINE` — `0`: production workflows never read buscosun-data, every attempt is an error. Empty: HTTP reads of paths
   that are not in `products/live.json` still pass and are metered. Comparison tools are not affected; they report an
   unreachable old line as a warning. Push to `r2-cut/<p>` = dry run under `_dry/cut/` with the old line cut off
+- `OLD_LINE_COMPARE` — `0`: the comparison tools (compare, drift, input-check, lag-probe, point-ledger, point-watch) do not
+  read buscosun-data either, as in a cut-off dry run: they check the R2 side alone and stay green. With `OLD_LINE=0` the
+  R2 line then has no contact with buscosun-data at all. Empty: they compare with the old line.
 
 - `CITYTEMP_R2=1` — scheduled citytemp runs publish to R2 (dispatch/push to `r2-dry/citytemp` = dry run under `_dry/`)
 - `WEB_REF` — producer ref of buscosun-web (empty = `main`)

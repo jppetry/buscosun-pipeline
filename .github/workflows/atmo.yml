@@ -26,6 +26,8 @@ env:
   # OLD_LINE (lib/oldline.mjs): 0 = the old line is never read. Branches r2-cut/* = dry run with the old line cut off.
   OLD_LINE: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '0' || vars.OLD_LINE }}
   OLD_LINE_CUT: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '1' || '' }}
+  # OLD_LINE_COMPARE=0: the comparison tools (input-check, compare) do not read the old line either.
+  OLD_LINE_COMPARE: ${{ vars.OLD_LINE_COMPARE }}
 
 permissions:
   contents: read

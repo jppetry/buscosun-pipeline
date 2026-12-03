@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+# OLD_LINE_COMPARE=0 (repo variable, lib/oldline.mjs): the old line is not read, the R2 side alone is checked.
+env:
+  OLD_LINE_COMPARE: ${{ vars.OLD_LINE_COMPARE }}
+
 jobs:
   probe:
     runs-on: ubuntu-latest

@@ -6,11 +6,12 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { OLD_NAME, cutOff, oldLineOff } from '../lib/oldline.mjs';
+import { OLD_NAME, cutDryRun as cutOff, oldLineOff } from '../lib/oldline.mjs';
 
 if (!process.env.GITHUB_ACTIONS) { console.error('old-line-guard changes the global git config: runners only'); process.exit(2); }
 appendFileSync(process.env.GITHUB_ENV, `OLD_LINE_LOG=${join(process.env.RUNNER_TEMP, 'old-line.log')}\n`);
 if (cutOff() && !oldLineOff()) { console.error('OLD_LINE_CUT=1 needs OLD_LINE=0'); process.exit(2); }
+if (process.env.OLD_LINE_COMPARE === '0') console.log('[old-line] OLD_LINE_COMPARE=0 — the comparison tools do not read the old line either');
 if (!oldLineOff()) { console.log(`[old-line] OLD_LINE=${process.env.OLD_LINE || 'unset'} — HTTP reads outside products/live.json pass through`); process.exit(0); }
 for (const url of [`https://github.com/${OLD_NAME}`, `git@github.com:${OLD_NAME}`, `ssh://git@github.com/${OLD_NAME}`]) {
   execFileSync('git', ['config', '--global', '--add', 'url.https://old-line-off.invalid/.insteadOf', url]);

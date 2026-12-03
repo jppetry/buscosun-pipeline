@@ -17,6 +17,10 @@ concurrency:
   group: drift
   cancel-in-progress: false
 
+# OLD_LINE_COMPARE=0 (repo variable, lib/oldline.mjs): the old line is not read, the R2 side alone is checked.
+env:
+  OLD_LINE_COMPARE: ${{ vars.OLD_LINE_COMPARE }}
+
 jobs:
   drift:
     runs-on: ubuntu-latest

@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { OLD_NAME, oldLineUrl, oldLineOff, requireDevOldLine, rawUrl, jsdelivrUrl, violations, noteViolation, UNREACHABLE } from '../lib/oldline.mjs';
+import { OLD_NAME, oldLineUrl, oldLineOff, cutOff, cutDryRun, requireDevOldLine, rawUrl, jsdelivrUrl, violations, noteViolation, UNREACHABLE } from '../lib/oldline.mjs';
 import { ownerOf, syncInputs, loadLive, loadProducts, covers } from '../lib/inputs.mjs';
 import { diffRuns, pairRuns } from '../lib/drydiff.mjs';
 import { withoutSide } from '../lib/drift.mjs';
@@ -37,6 +37,36 @@ test('switch: only OLD_LINE=0 is off, only OLD_LINE=1 opens the dev tools', () =
   for (const v of [undefined, '', '0']) assert.throws(() => requireDevOldLine('x', { OLD_LINE: v }), /OLD_LINE=1/);
   const r = node(['bin/bootstrap.mjs', '--product', 'citytemp', '--key-prefix', '_test/x/', '--from', 'old'], { OLD_LINE: '0' });
   assert.equal(r.status, 1); assert.match(r.stderr, /only with OLD_LINE=1/);
+});
+
+test('OLD_LINE_COMPARE=0: the comparison tools do not touch the old line either (no git, no HTTP), and stay green', () => {
+  assert.equal(cutOff({ OLD_LINE_COMPARE: '0' }), true);
+  assert.equal(cutOff({ OLD_LINE_CUT: '1' }), true);
+  for (const v of [undefined, '', '1']) assert.equal(cutOff({ OLD_LINE_COMPARE: v }), false);
+  assert.equal(cutDryRun({ OLD_LINE_COMPARE: '0' }), false, 'the host block of the guard stays with the cut-off dry runs');
+  // the reachability test throws before git runs: GIT_EXEC_PATH points nowhere, so any git call would fail differently
+  const code = `import { reachable } from ${JSON.stringify(pathToFileURL(join(ROOT, 'lib/oldline.mjs')).href)}; console.log(JSON.stringify(reachable(['main'])));`;
+  const r = node(['--input-type=module', '-e', code], { OLD_LINE_COMPARE: '0', GIT_EXEC_PATH: join(tmp(), 'none') });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.ok, false); assert.match(out.why, /OLD_LINE_COMPARE=0/);
+  const ic = node(['bin/input-check.mjs', '--snapshot', join(tmp(), 's.json'), '--cube-prefixes', 'point/'], { OLD_LINE_COMPARE: '0' });
+  assert.equal(ic.status, 0); assert.match(ic.stdout + ic.stderr, new RegExp(`${UNREACHABLE}.*OLD_LINE_COMPARE=0`));
+});
+
+test('every workflow that runs a comparison tool passes OLD_LINE_COMPARE to all its jobs', () => {
+  const tools = /bin\/(compare|input-check|drift|lag-probe|point-ledger|point-watch)\.mjs/;
+  const wf = readdirSync(join(ROOT, '.github/workflows')).filter((f) => f.endsWith('.yml'));
+  let n = 0;
+  for (const f of wf) {
+    const s = readFileSync(join(ROOT, '.github/workflows', f), 'utf8');
+    if (!tools.test(s)) continue;
+    n++;
+    const top = s.slice(s.search(/^env:$/m), s.search(/^jobs:$/m));
+    assert.ok(s.search(/^env:$/m) >= 0 && s.search(/^env:$/m) < s.search(/^jobs:$/m), `${f}: no top-level env`);
+    assert.match(top, /^  OLD_LINE_COMPARE: \$\{\{ vars\.OLD_LINE_COMPARE \}\}$/m, f);
+  }
+  assert.ok(n >= 20, `only ${n} workflows`);
 });
 
 test('bootstrap: a restore of a part keeps the other files of the live manifest', () => {
