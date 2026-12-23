@@ -293,13 +293,13 @@
    }
   },
   "web:scripts/glacier/workflow-glacier-archiv.yml": {
-   "sha": "6fbb951ed0f872be9fa114e7676d677b3008a2aa5af902037a5d1b8040e9b0e9",
+   "sha": "b7a594d1fdf2b81de9f558fac3ba5558fcd21606b230c34035b9ae7ff4f67f83",
    "steps": {
     "f836f188874da11e": "ca8d1dc17b71066c",
-    "87d4fa76f967acf8": "60bf5e2c8a914e6e",
+    "87d4fa76f967acf8": "f96f7c846667869a",
     "c102cffbbe8198e5": "27192c417ec87e0d",
-    "038a122ce1729c2d": "d23b985b66e54159",
-    "46465b97c5e93892": "4bd796aef652024e",
+    "c64045493003936b": "0f38b58c238e9bb1",
+    "46465b97c5e93892": "d4746af2cbad9ea8",
     "c65beb0ab9c91687": "0285d2750f4c393c"
    }
   },
@@ -364,12 +364,12 @@
    }
   },
   "web:scripts/glacier/workflow-glacier-stations-archiv.yml": {
-   "sha": "2cdc721cd7110bed3cb173466f068f0e36b319c088669b969a51a22356cfe74a",
+   "sha": "2009e6d7319d18f90023c9c0fc2b76fa050a4fe5ed4aa71ea04d22952fb700d0",
    "steps": {
     "f836f188874da11e": "ca8d1dc17b71066c",
-    "87d4fa76f967acf8": "f56bafeb58ebcfdf",
+    "87d4fa76f967acf8": "5167d106fa623379",
     "c102cffbbe8198e5": "27192c417ec87e0d",
-    "4d2290f1c0d32cf2": "e5dfd5dcce4a9144",
+    "ca2eb8ac21daa80d": "7f054b93d19b0c16",
     "c6506ab5e942095c": "0749e51bc8a2fa6a",
     "c65beb0ab9c91687": "6a0ccf3f40b1fd5e"
    }
@@ -416,12 +416,12 @@
    }
   },
   "web:scripts/punktarchiv-repo/workflow-punktarchiv.yml": {
-   "sha": "9a709cf1a9dc5e236ce551ade858685bf231fc659d6b3c7a3f314f40f32344dd",
+   "sha": "2988d10ca4f3368864378a35489a9cb5e318d8301b9e38cd6544afd240548334",
    "steps": {
     "6753ab3ae671a2bd": "ed5dcc6590df668e",
     "223f2005e9fa7f73": "ca8d1dc17b71066c",
     "7057fa3145e6ba59": "a70a88852304a73c",
-    "bb61aa6297756356": "bafe2831ad428824",
+    "fcf2d02f8d6aec81": "fa6164a8a8e1ae9a",
     "433829a7a465ef1d": "39d3e218a52b0a6b",
     "bf344ebd0c2cb5fa": "93d54ea5015fc723",
     "d54c90863284d86e": "906c660f26906d42",
@@ -429,13 +429,13 @@
    }
   },
   "web:scripts/punktarchiv-repo/workflow-road-archiv.yml": {
-   "sha": "a76dd7a439af4d6084cd1d5b56ae312503ae22d9a2f42205ba9f14592943c864",
+   "sha": "ef4dac94232cd91a9f6856d1a24d042a06e2a5bdf89f8e79941356107a58b5ed",
    "steps": {
     "c102cffbbe8198e5": "03bfb3acd8c7ca33",
     "f836f188874da11e": "ca8d1dc17b71066c",
     "0993c88fe0c042ec": "43e4ddf12852bf4e",
-    "47d13bf8d7e2658e": "e2fdcd62d0acd4d6",
-    "6a7397bd723cfa0c": "7155b53adb4920e1",
+    "10bf955c738e3817": "8befd2541783342d",
+    "01bc74bcbc6ccc87": "b91fa612998a15d0",
     "a2433b7845944d6d": "aa06330451ef1209",
     "6d8af152ff9a3059": "d4d3b5f69fbe0d6c",
     "43cdb43b516b880a": "3e39b088104dab3b",
@@ -579,12 +579,12 @@
    }
   },
   "web:scripts/sea/workflow-sea-archiv.yml": {
-   "sha": "835376490a8e91b06705be7db4161ff322236c8676ba5459472b06ce4ed3207a",
+   "sha": "9147551d961c56751b7d8c68f97b8e23831fcfadf0bd2cd0f3e3f2b5591b9c39",
    "steps": {
     "f836f188874da11e": "ca8d1dc17b71066c",
-    "47d13bf8d7e2658e": "953082c139684dab",
+    "10bf955c738e3817": "ba33663e4625bd41",
     "c102cffbbe8198e5": "c5c883fe696d1245",
-    "86924d7073099193": "6ffc198b50a5c125",
+    "32357ca694cb72b4": "fefa1818b5147e94",
     "a2433b7845944d6d": "a2a53589b440dc13",
     "c65beb0ab9c91687": "2fed3c5469665e65"
    }
@@ -613,7 +613,7 @@
   }
  },
  "note": "Drift baseline: the old line's workflows and the producers' templates as the R2 line was last aligned with them. Hashes only. Update with bin/drift.mjs --write after porting a change.",
- "at": "2026-12-01T17:14:33.271Z",
- "dataSha": "938ca828b6c36edcc541bcb59dd7816586d458c4",
- "webSha": "487cd0dc781267be524820690c47feaccd1bb349"
+ "at": "2026-12-23T19:13:26.794Z",
+ "dataSha": "80db84c29f8907a93b6145f61c6fc4b244c33ec9",
+ "webSha": "a1cf3394890fa97639cedadc771c0bd10b3990ba"
 }
