@@ -8,3 +8,6 @@ node_modules/
 docs/inventory.md
 docs/design.md
 docs/independence.md
+
+# Local Claude worktrees (a tracked one is a submodule without URL and breaks actions/checkout)
+.claude/
