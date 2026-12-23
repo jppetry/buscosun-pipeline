@@ -35,11 +35,15 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
   line relabelled (also chains, proven against R2's previous slot) are explained
 - `bin/point-watch.mjs`, `lib/pointwatch.mjs` — hourly :20 (point-watchdog.yml): red when R2 `point/index.json` is older
   than 120 min, a tier is behind the old line at two consecutive checks, or one point job failed in its last two
-  scheduled runs; `_status/point-watch.json`. With `--catch-up` (the workflow, unless `POINT_CATCHUP=0`): a failed or
+  scheduled runs; without the old line: a tier's live run older than 7/15/30 h (t1/t2/t3); `_status/point-watch.json`. With `--catch-up` (the workflow, unless `POINT_CATCHUP=0`): a failed or
   timed-out t1/t2/t3 is dispatched once more, at most one per check, not after 429/503
 - `lib/ledger.mjs`, `bin/point-ledger.mjs` — hourly (ledger.yml) source holdings of every point run and tier of both
   lines in `_pipeline/ledger/point.json` (the producers prune t1 after 9 h); `_status/point-sources.json` = last 24 h,
   red when R2 lost source files. `ledger/point-recorded.json` = holdings measured before the ledger existed
+- `lib/holdings.mjs`, `bin/point-gate.mjs` — the usual file count per source, median of the R2 line's own runs in the ledger.
+  Gate between cube and publish (t1/t2/t3): without a core source (t1 icon_d2, t2 icon_eu/icon_global, t3 icon_global/ifs_hres)
+  the job fails, the live run stays, the watchdog starts the tier again. The ledger turns red for any source below half of its
+  usual count (C-LAEF: named only)
 - `bin/input-check.mjs` — after a glacier melt run: its HTTP cross-reads (`INPUT_LOG`, `lib/data-base.mjs`) and its cube
   against the old line → `_pipeline/ledger/glacier-melt.json`; `compare` explains other melt values with it
 - `bin/drift.mjs`, `lib/drift.mjs` — daily (drift.yml): buscosun-data `.github/workflows/*.yml` and buscosun-web
@@ -83,5 +87,6 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
   read buscosun-data either, as in a cut-off dry run: they check the R2 side alone and stay green. With `OLD_LINE=0` the
   R2 line then has no contact with buscosun-data at all. Empty: they compare with the old line.
 
+- `POINT_GATE` — `0`: point tiers are published without the holdings check (`bin/point-gate.mjs`)
 - `CITYTEMP_R2=1` — scheduled citytemp runs publish to R2 (dispatch/push to `r2-dry/citytemp` = dry run under `_dry/`)
 - `WEB_REF` — producer ref of buscosun-web (empty = `main`)

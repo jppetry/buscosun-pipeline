@@ -7,7 +7,8 @@
 // first signature seen per side; a later different one replaces it (`changed`). `ledger/point-recorded.json` (committed)
 // adds holdings measured before the ledger existed (named evidence, no signatures).
 // Report: `_status/point-sources.json` — the last 24 h per run and tier: same / r2-more / r2-lost / one side only. A loss
-// seen for the first time (R2 fewer files or a dropped source the old line kept) turns the run red.
+// seen for the first time (R2 fewer files or a dropped source the old line kept) turns the run red, and so does a source
+// below half of its usual count on R2 (lib/holdings.mjs) — the only check left without the old line.
 import { readFileSync, existsSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,7 @@ import * as r2 from '../lib/r2.mjs';
 import * as manifest from '../lib/manifest.mjs';
 import { MUTABLE } from '../lib/cachePolicy.mjs';
 import { lsTree, rawUrl, reachable, warnUnreachable, UNREACHABLE } from '../lib/oldline.mjs';
+import { expectedNet, holdingsGaps, gapText } from '../lib/holdings.mjs';
 import { loadLedger, saveLedger, prune, runMs, tierSig, stationsSig, entryVerdict } from '../lib/ledger.mjs';
 
 const { values: a } = parseArgs({ options: { 'keep-h': { type: 'string', default: '120' }, 'no-status': { type: 'boolean', default: false } } });
@@ -91,20 +93,28 @@ const since = Date.now() - 24 * 3.6e6;
 const rows = [];
 for (const [run, tiers] of Object.entries(L.runs).sort()) {
   if (runMs(run) < since) continue;
-  for (const [tier, e] of Object.entries(tiers)) { const v = entryVerdict(e); rows.push({ run, tier, ...v }); }
+  for (const [tier, e] of Object.entries(tiers)) {
+    // Holdings against the R2 line's own usual count (lib/holdings.mjs) — works without the old line.
+    const gaps = e.r2 ? holdingsGaps(e.r2, expectedNet(L.runs, tier, { exclude: run })) : [];
+    rows.push({ run, tier, ...entryVerdict(e), ...(gaps.length ? { gaps } : {}) });
+  }
 }
 const freshKeys = new Set(fresh.map(([r, t]) => `${r}|${t}`));
 const newLosses = rows.filter((x) => x.verdict === 'r2-lost' && freshKeys.has(`${x.run}|${x.tier}`) && !L.runs[x.run][x.tier].lossReported);
 for (const x of newLosses) L.runs[x.run][x.tier].lossReported = now;
+const newGaps = rows.filter((x) => x.gaps?.some((g) => !g.flaky) && !L.runs[x.run][x.tier].gapReported && !newLosses.includes(x));
+for (const x of newGaps) L.runs[x.run][x.tier].gapReported = now;
 await saveLedger(L, { etag });
 const count = (v) => rows.filter((x) => x.verdict === v).length;
 log(`old line ${gone ? UNREACHABLE : `@${sha.slice(0, 8)}`} · ${docs.length} run documents · ${fresh.length} tier records new/changed · ${removed} runs pruned`);
 log(`last 24 h: ${rows.length} run×tier · same ${count('same')} · R2 more ${count('r2-more')} · R2 lost ${count('r2-lost')} · only old ${count('old-only')} · only R2 ${count('r2-only')}`);
 for (const x of rows.filter((r) => r.verdict === 'r2-lost')) log(`  R2 lost ${x.run} ${x.tier}: ${x.lost.join('; ')}${x.evidence ? ` (${x.evidence})` : ''}`);
 for (const x of newLosses) console.log(`::error title=point sources::R2 lost source files in ${x.run} ${x.tier}: ${x.lost.join('; ')}`);
+for (const x of rows.filter((r) => r.gaps)) log(`  short ${x.run} ${x.tier}: ${x.gaps.map(gapText).join('; ')}`);
+for (const x of newGaps) console.log(`::error title=point sources::${x.run} ${x.tier} short of its usual sources: ${x.gaps.filter((g) => !g.flaky).map(gapText).join('; ')}`);
 if (!a['no-status']) {
-  const status = { schema: 1, kind: 'point-sources', checkedAt: now, oldLine: gone ? null : sha, ...(gone ? { warn: [`${UNREACHABLE}: ${gone}`] } : {}), window: '24h', counts: { same: count('same'), r2More: count('r2-more'), r2Lost: count('r2-lost'), oldOnly: count('old-only'), r2Only: count('r2-only') }, newLosses: newLosses.map(({ run, tier, lost }) => ({ run, tier, lost })), rows };
+  const status = { schema: 1, kind: 'point-sources', checkedAt: now, oldLine: gone ? null : sha, ...(gone ? { warn: [`${UNREACHABLE}: ${gone}`] } : {}), window: '24h', counts: { same: count('same'), r2More: count('r2-more'), r2Lost: count('r2-lost'), oldOnly: count('old-only'), r2Only: count('r2-only') }, newLosses: newLosses.map(({ run, tier, lost }) => ({ run, tier, lost })), newGaps: newGaps.map(({ run, tier, gaps }) => ({ run, tier, gaps })), rows };
   await r2.put('_status/point-sources.json', JSON.stringify(status, null, 1) + '\n', { contentType: 'application/json', cacheControl: MUTABLE });
 }
 log(`Class A ${r2.stats.classA}, Class B ${r2.stats.classB}`);
-process.exit(newLosses.length ? 1 : 0);
+process.exit(newLosses.length || newGaps.length ? 1 : 0);

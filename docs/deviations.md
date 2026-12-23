@@ -75,6 +75,10 @@ In `compare` freigegeben über `volatile` in `products/<p>.json`.
 |---|---|---|---|
 | `point/static/{hmodel,z0mod}/v1/**` | **erledigt 28.11. 16:31:** point ist live und schreibt sie selbst (Bootstrap aus der alten Linie, danach eigener Neubau) | Nur das point-Manifest listet sie | keine |
 
+## Ausgehöhlter Punktlauf (23.12.)
+
+t1 von 04:41 UTC: 138 von 141 DWD-Abrufen und alle 10 GeoSphere-Abrufe dieses Runners scheiterten. Der Producer übersprang die Quellen, der Job war grün, und der Rest (ICON-CH1, IFS, AIFS) ersetzte den vollständigen Lauf `2026122300` bis 08:00 UTC. Seither `bin/point-gate.mjs`; am Ledger nachgerechnet hätte es von 66 Stufenläufen genau diesen gesperrt. IFS fehlte zweimal ganz (`2026122006`, `2026122306`): wird veröffentlicht, Ledger rot. C-LAEF unvollständig in rund 4 von 10 t1-Läufen beider Linien (GeoSphere langsam, 45-s-Budget im Producer).
+
 ## Auch für die alte Linie
 
 | Was | Warum | Wo |
