@@ -2,6 +2,8 @@
 # same two crons as the old line's build.yml. repack-icon-d2.mjs runs unchanged; publish-repack.mjs --push runs
 # unchanged against REPACK_REPO = a throw-away local bare repo that holds the R2 state (bin/local-remote.mjs), with
 # REPACK_NO_PURGE=1 and REPACK_NO_WARM=1 (jsDelivr steps have no meaning on R2). The pushed tree goes to R2.
+# Then a second pass of the same producer with REPACK_EXTRA=1 (clouds, upper wind, soil and air humidity) for the run that is
+# already on R2 — wind, temperature and precipitation never wait for it, and its failure does not fail the job.
 #
 # Switch: cron only with repo variable BUILD_R2=1. Dispatch (default dry) and pushes to r2-dry/build run a dry run under
 # _dry/ that is compared with the old line and then deleted.
@@ -38,7 +40,7 @@ jobs:
   build:
     if: github.event_name != 'schedule' || vars.BUILD_R2 == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     env:
       KEY_PREFIX: ${{ startsWith(github.ref, 'refs/heads/r2-cut/') && '_dry/cut/' || (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -152,6 +154,42 @@ jobs:
           # exactly what publish-repack pushed
           git clone -q "file://$GITHUB_WORKSPACE/tree.remote.git" pushed
           NODE_OPTIONS="$PRELOAD" node pipeline/bin/publish.mjs --product build --dir pushed --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" --inputs "{\"web\":\"$WEB_SHA\"}"
+
+      - name: Extra fields (REPACK_EXTRA=1) — after the run is on R2
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          REPACK_EXTRA: '1'
+          REPACK_OUT: ${{ github.workspace }}/repack-extra
+          REPACK_WORK: ${{ github.workspace }}/publish-extra
+          REPACK_NO_PURGE: '1'
+          REPACK_NO_WARM: '1'
+          PUSHED: ${{ steps.pub.outputs.pushed }}
+          WEB_SHA: ${{ steps.web.outputs.sha }}
+        run: |
+          # the published state: this job's push, or what R2 held when there was no new run
+          export REPACK_BASE="$GITHUB_WORKSPACE/$([ "$PUSHED" = 1 ] && echo pushed || echo tree)"
+          export REPACK_REPO="file://$GITHUB_WORKSPACE/tree.remote.git"
+          cd "$RUNNER_TEMP/app"
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label repack-extra --log-out "$RUNNER_TEMP/extra-repack.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs scripts/repack-icon-d2.mjs
+          if [ "$(node -e "console.log(require('$REPACK_OUT/state.json').skipped)")" = "true" ]; then
+            echo "extra fields complete — no publish"; exit 0
+          fi
+          NODE_OPTIONS="$PRELOAD" node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label publish-extra --log-out "$RUNNER_TEMP/extra-publish.log.enc" -- \
+            node scripts/publish-repack.mjs --push
+          cd "$GITHUB_WORKSPACE"
+          git clone -q "file://$GITHUB_WORKSPACE/tree.remote.git" pushed-extra
+          NODE_OPTIONS="$PRELOAD" node pipeline/bin/publish.mjs --product build --dir pushed-extra --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" --inputs "{\"web\":\"$WEB_SHA\"}"
+
+      - name: Encrypted producer logs — extra fields
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-build-extra-${{ github.run_id }}
+          path: ${{ runner.temp }}/extra*.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Run status
         if: always() && env.KEY_PREFIX == ''
