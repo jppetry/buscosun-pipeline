@@ -96,6 +96,8 @@ jobs:
           RADAR_IMG_DUAL: '1'
           RADAR_HD250: '1'
           RADAR_HD250_SRC: 'hx'
+          # 250 m without blocks and rays + 500-m overview (o<ty><tx>.png, `smooth: 1` in hd250.json). '0' = as before.
+          RADAR_HD250_SMOOTH: '1'
           RADAR_LOG_NATIVE: '1'
           RADAR_CLUTTER: '1'
           GITHUB_TOKEN: ${{ env.KEY_PREFIX == '' && github.token || '' }}
