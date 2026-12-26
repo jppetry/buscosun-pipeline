@@ -178,7 +178,7 @@ test('static proof: the old line is named only in lib/oldline.mjs and comments',
 });
 
 test('every production workflow: guard step, OLD_LINE env, bootstrap for dry runs only, producers with the preload', () => {
-  const check = new Set(['compare', 'drift', 'lag-probe', 'ledger', 'point-watchdog', 'obs-watchdog', 'radar-watchdog']);
+  const check = new Set(['compare', 'drift', 'health', 'lag-probe', 'ledger', 'point-watchdog', 'obs-watchdog', 'radar-watchdog']);
   for (const f of WF) {
     if (check.has(f.split('/').at(-1).slice(0, -4))) continue;
     const s = text(f);

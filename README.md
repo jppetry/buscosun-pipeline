@@ -30,7 +30,9 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
 - `bin/bootstrap.mjs` — start state of a product (default: server-side copy of the R2 product, see "Recovery");
   `bin/materialize.mjs`; `bin/drop.mjs` (`_dry/`, `_test/` only)
 - `bin/dry-snapshot.mjs`, `bin/dry-diff.mjs` — what a dry run wrote, and two such snapshots against each other
-- `bin/compare.mjs` — R2 (via CDN) ↔ old line; writes `_status/compare.json`. Daily 06:05 `--full` (compare.yml): a path
+- `bin/health.mjs`, `lib/health.mjs` — daily 06:35 (health.yml): age of the newest data per product and source, and every
+  manifest file there with the right size and headers; `_status/health.json`, red on any finding
+- `bin/compare.mjs` — R2 (via CDN) ↔ old line; writes `_status/compare.json`. By hand (compare.yml, `--full`): a path
   no product owns is an error of its own (`unowned`, annotation per directory). `lib/relabel.mjs`: INCA slots the old
   line relabelled (also chains, proven against R2's previous slot) are explained
 - `bin/point-watch.mjs`, `lib/pointwatch.mjs` — hourly :20 (point-watchdog.yml): red when R2 `point/index.json` is older
