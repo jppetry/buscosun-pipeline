@@ -1,0 +1,16 @@
+{
+  "name": "road-traffic",
+  "note": "Pattern S (long run, self-dispatch). Producer scripts/road/road-traffic.mjs of buscosun-web: messages of Die Autobahn GmbH des Bundes put on our motorway net (latest.json, every 3 min), the net (net.json) and the road state of the whole net (now.json, per 15-min slot). New on R2, the old line never had it: nothing to compare. road/tr/v1/ does not overlap road/v1/ (radar) or road/fc/v1/.",
+  "prefixes": [
+    "road/tr/v1/"
+  ],
+  "pointers": [
+    "road/tr/v1/now.json",
+    "road/tr/v1/latest.json"
+  ],
+  "immutable": [],
+  "slackSec": 0,
+  "inputs": {
+    "road/v1/, road/fc/v1/": "R2 over HTTP (the CDN address is built into the producer)"
+  }
+}

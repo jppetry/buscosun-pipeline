@@ -3,6 +3,7 @@
   "onR2": [
     "radar/",
     "road/v1/",
+    "road/tr/v1/",
     "obs/v1/",
     "obs/v1m/",
     "citytemp/v1/",

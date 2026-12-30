@@ -1,0 +1,113 @@
+# road-traffic — R2 only (pattern S, like radar.yml): ONE long-running job (RUN_MINUTES 345), self-dispatch of the successor,
+# hourly watchdog (road-traffic-watchdog.yml). The producer scripts/road/road-traffic.mjs of buscosun-web reads the messages of
+# Die Autobahn GmbH des Bundes once for all visitors (warnings every 3 min, closures 15, roadworks 60) and publishes
+# road/tr/v1/{net,latest,now}.json through bin/r2-publish-cmd.mjs.
+#
+# Dry run: push to r2-dry/road-traffic — one round under _dry/, then deleted. The live manifest was created once by hand:
+# bootstrap --product road-traffic --from empty, live target (README "Recovery"; also the way back after a loss).
+# Off: repo variable ROAD_TRAFFIC_KILL=1, then cancel the running job. The watchdog starts a new one, which publishes a file
+# without messages (`killed`); the page then says "keine Daten" for jams, closures and roadworks and keeps the weather.
+name: road-traffic
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: ['r2-dry/road-traffic']
+
+concurrency:
+  group: r2-road-traffic${{ startsWith(github.ref, 'refs/heads/r2-dry/') && '-dry' || '' }}
+  cancel-in-progress: false
+
+env:
+  OLD_LINE: ${{ vars.OLD_LINE }}
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  messages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    env:
+      KEY_PREFIX: ${{ startsWith(github.ref, 'refs/heads/r2-dry/') && '_dry/' || '' }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Old-line guard
+        run: node pipeline/bin/old-line-guard.mjs
+
+      - name: Checkout producer (buscosun-web)
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ github.workspace }}/app
+          ref: ${{ vars.WEB_REF }}
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts
+            src
+            package.json
+
+      - name: Dry run — start state, empty (the producer writes all three files itself)
+        if: env.KEY_PREFIX != ''
+        run: node pipeline/bin/bootstrap.mjs --product road-traffic --key-prefix "$KEY_PREFIX" --from empty --if-missing
+
+      - name: Working tree (R2 state)
+        run: |
+          mkdir -p root
+          node pipeline/bin/materialize.mjs --product road-traffic --dir root --key-prefix "$KEY_PREFIX"
+
+      - name: Messages
+        working-directory: app
+        env:
+          RUN_MINUTES: '345'
+          BRANCH: main
+          GITHUB_TOKEN: ${{ env.KEY_PREFIX == '' && github.token || '' }}
+          WORKFLOW_FILE: road-traffic.yml
+          ROAD_TRAFFIC_KILL: ${{ vars.ROAD_TRAFFIC_KILL }}
+          PUBLISH_TARGET: r2
+          R2_PUBLISH_CMD: ${{ github.workspace }}/pipeline/bin/r2-publish-cmd.mjs
+          R2_STATE_DIR: ${{ runner.temp }}/r2-state
+          R2_KEY_PREFIX: ${{ env.KEY_PREFIX }}
+          METER_LOG: ${{ runner.temp }}/meter.log
+          NODE_OPTIONS: --import=${{ github.workspace }}/pipeline/lib/fetch-meter.mjs --import=${{ github.workspace }}/pipeline/lib/data-base.mjs
+          LOG_KEY: ${{ secrets.LOG_KEY }}
+          ONCE: ${{ env.KEY_PREFIX != '' && '--once' || '' }}
+        run: |
+          node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label road-traffic --log-out "$RUNNER_TEMP/producer.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs \
+            scripts/road/road-traffic.mjs "$GITHUB_WORKSPACE/root" $ONCE
+
+      - name: Dry run — file sizes, then delete the dry copy
+        if: always() && env.KEY_PREFIX != ''
+        run: |
+          ls -l root/road/tr/v1 || true
+          node pipeline/bin/drop.mjs --product road-traffic --key-prefix "$KEY_PREFIX"
+
+      - name: Final status
+        if: always() && env.KEY_PREFIX == ''
+        env:
+          R2_STATE_DIR: ${{ runner.temp }}/r2-state
+          METER_LOG: ${{ runner.temp }}/meter.log
+        run: node pipeline/bin/job-status.mjs road-traffic
+
+      - name: Encrypted producer log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-road-traffic-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
