@@ -19,6 +19,7 @@
     "point/",
     "runs/",
     "index.json",
-    "hsurf-v1.png"
+    "hsurf-v1.png",
+    "fire/osm/v1/"
   ]
 }

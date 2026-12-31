@@ -1,0 +1,12 @@
+{
+  "name": "fire-osm",
+  "note": "Weekly. Producer scripts/fire/osm/fire-osm.mjs of buscosun-web: hydrants, fire ponds, suction points, rescue points and fire stations of Germany, Austria and Switzerland from the OpenStreetMap extract of Geofabrik (ODbL), one file per 0.25° cell plus index.json. New on R2, the old line never had it: nothing to compare. fire/osm/v1/ does not overlap any other prefix.",
+  "prefixes": [
+    "fire/osm/v1/"
+  ],
+  "pointers": [
+    "fire/osm/v1/index.json"
+  ],
+  "immutable": [],
+  "slackSec": 0
+}

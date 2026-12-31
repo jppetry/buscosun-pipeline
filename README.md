@@ -91,6 +91,7 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
 
 - `POINT_GATE` — `0`: point tiers are published without the holdings check (`bin/point-gate.mjs`)
 - `CITYTEMP_R2=1` — scheduled citytemp runs publish to R2 (dispatch/push to `r2-dry/citytemp` = dry run under `_dry/`)
+- `FIRE_OSM=1` — the weekly run of fire-osm.yml publishes hydrants, ponds and rescue points (OpenStreetMap) to R2
 - `WEB_REF` — producer ref of buscosun-web (empty = `main`)
 - `ROAD_TRAFFIC_KILL` — `1`: road-traffic.yml publishes no messages of Die Autobahn GmbH any more; cancel the running job to
   make it count at once (the watchdog starts the next one within the hour), the page then says "keine Daten"

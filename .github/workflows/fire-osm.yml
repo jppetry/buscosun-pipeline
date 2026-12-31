@@ -1,0 +1,131 @@
+# fire-osm — R2 only, weekly: water for the fire brigade and rescue points from OpenStreetMap for the fire dossier.
+# Geofabrik extract "dach" (≈ 6.3 GB, one download a week) → osmium keeps the few tags we need → the producer
+# scripts/fire/osm/fire-osm.mjs of buscosun-web writes fire/osm/v1/<cell>.json and index.json → bin/publish.mjs uploads
+# what changed (≈ 1 000 files a week, far below the cost gate).
+#
+# Switch: the cron only runs with repo variable FIRE_OSM=1. Dispatch (default dry) and pushes to r2-dry/fire-osm run under
+# _dry/, print the sizes and delete the copy. The live manifest is created once by hand:
+# bootstrap --product fire-osm --from empty, live target (README "Recovery").
+# A failed run leaves last week's files in place; the health check turns red after 16 days.
+name: fire-osm
+
+on:
+  schedule:
+    - cron: '23 3 * * 2'
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: Dry run under _dry/ (then deleted)
+        type: boolean
+        default: true
+  push:
+    branches: ['r2-dry/fire-osm']
+
+concurrency:
+  group: r2-fire-osm-${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.dry)) && 'live' || 'dry' }}
+  cancel-in-progress: false
+
+env:
+  OLD_LINE: ${{ vars.OLD_LINE }}
+
+permissions:
+  contents: read
+
+jobs:
+  osm:
+    if: github.event_name != 'schedule' || vars.FIRE_OSM == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      KEY_PREFIX: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry)) && '_dry/' || '' }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Old-line guard
+        run: node pipeline/bin/old-line-guard.mjs
+
+      - name: Checkout producer (buscosun-web)
+        id: web
+        uses: ./pipeline/.github/actions/checkout-web
+        with:
+          path: ${{ runner.temp }}/app
+          ref: ${{ vars.WEB_REF }}
+          token: ${{ secrets.WEB_READ_TOKEN }}
+          paths: |
+            scripts
+            src
+            package.json
+
+      - name: Install osmium-tool
+        run: bash pipeline/bin/retry.sh sudo apt-get install -y -q osmium-tool
+
+      - name: OpenStreetMap extract (Geofabrik, DACH)
+        run: |
+          df -h --output=avail "$RUNNER_TEMP" | tail -1
+          curl -fL --retry 4 --retry-delay 30 --retry-all-errors -C - -sS -o "$RUNNER_TEMP/dach.osm.pbf" https://download.geofabrik.de/europe/dach-latest.osm.pbf
+          ls -l "$RUNNER_TEMP/dach.osm.pbf" | awk '{print $5}'
+
+      - name: Keep hydrants, ponds, rescue points and stations
+        run: |
+          cd "$RUNNER_TEMP"
+          echo "OSM_AT=$(osmium fileinfo -g header.option.osmosis_replication_timestamp dach.osm.pbf)" >> "$GITHUB_ENV"
+          osmium tags-filter --no-progress -o keep.osm.pbf dach.osm.pbf \
+            nwr/emergency=fire_hydrant,fire_water_pond,water_tank,suction_point \
+            nwr/highway=emergency_access_point nwr/amenity=fire_station
+          rm dach.osm.pbf
+          osmium export --no-progress -f geojsonseq -o keep.geojsonseq keep.osm.pbf
+
+      - name: Dry run — start state, empty
+        if: env.KEY_PREFIX != ''
+        run: node pipeline/bin/bootstrap.mjs --product fire-osm --key-prefix "$KEY_PREFIX" --from empty --if-missing
+
+      - name: Own tree from R2
+        run: |
+          mkdir -p data
+          node pipeline/bin/materialize.mjs --product fire-osm --dir data --key-prefix "$KEY_PREFIX"
+
+      - name: Cells
+        env:
+          LOG_KEY: ${{ secrets.LOG_KEY }}
+        run: |
+          cd "$RUNNER_TEMP/app"
+          node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label fire-osm --log-out "$RUNNER_TEMP/producer.log.enc" -- \
+            node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs \
+            scripts/fire/osm/fire-osm.mjs --in="$RUNNER_TEMP/keep.geojsonseq" --out="$GITHUB_WORKSPACE/data" --osm-at="$OSM_AT"
+
+      - name: Encrypted producer log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: producer-log-fire-osm-${{ github.run_id }}
+          path: ${{ runner.temp }}/producer.log.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Size
+        run: |
+          ls data/fire/osm/v1 | wc -l
+          du -sb data/fire/osm/v1 | cut -f1
+          ls -lS data/fire/osm/v1 | awk 'NR>1 && NR<5 {print $5, $9}'
+          node -e "const j=JSON.parse(require('fs').readFileSync('data/fire/osm/v1/index.json','utf8'));console.log(j.osmAt, JSON.stringify(j.counts))"
+
+      - name: Publish to R2
+        env:
+          WEB_SHA: ${{ steps.web.outputs.sha }}
+        run: node pipeline/bin/publish.mjs --product fire-osm --dir data --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" --inputs "{\"web\":\"$WEB_SHA\",\"osm\":\"$OSM_AT\"}"
+
+      - name: Dry run — delete the dry copy
+        if: always() && env.KEY_PREFIX != ''
+        run: node pipeline/bin/drop.mjs --product fire-osm --key-prefix "$KEY_PREFIX"
