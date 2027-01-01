@@ -93,5 +93,9 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
 - `CITYTEMP_R2=1` — scheduled citytemp runs publish to R2 (dispatch/push to `r2-dry/citytemp` = dry run under `_dry/`)
 - `FIRE_OSM=1` — the weekly run of fire-osm.yml publishes hydrants, ponds and rescue points (OpenStreetMap) to R2
 - `WEB_REF` — producer ref of buscosun-web (empty = `main`)
+- `AIRPORT_FLIGHTS_KILL` — `1`: airport.yml asks adsb.lol no more and publishes no landings and no wind by aircraft; cancel the
+  running job to make it count at once
+- `AIRPORT_METAR` — `1`: airport.yml also publishes METAR/TAF of aviationweather.gov (empty: off)
+- `ADSB_QUOTA` — questions a day airport.yml may ask adsb.lol (empty: 500, the limit without a key); secret `ADSB_LOL_KEY`
 - `ROAD_TRAFFIC_KILL` — `1`: road-traffic.yml publishes no messages of Die Autobahn GmbH any more; cancel the running job to
   make it count at once (the watchdog starts the next one within the hour), the page then says "keine Daten"

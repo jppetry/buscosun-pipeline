@@ -20,6 +20,7 @@
     "runs/",
     "index.json",
     "hsurf-v1.png",
-    "fire/osm/v1/"
+    "fire/osm/v1/",
+    "airport/v1/"
   ]
 }

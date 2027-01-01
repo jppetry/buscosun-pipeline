@@ -1,0 +1,13 @@
+{
+  "name": "airport",
+  "note": "Pattern S (long run, self-dispatch). Producer scripts/airport/airport-mirror.mjs of buscosun-web: what the data tree did not have for the airport page \u2014 visibility, cloud base, cloud cover, pressure and weather code of the DWD stations near 41 airports (weather.json), wind measured by aircraft, landings and take-offs from adsb.lol (flights.json), runways (places.json); state.json carries the last hour to the next run. New on R2, the old line never had it: nothing to compare.",
+  "prefixes": [
+    "airport/v1/"
+  ],
+  "pointers": [
+    "airport/v1/weather.json",
+    "airport/v1/flights.json"
+  ],
+  "immutable": [],
+  "slackSec": 0
+}
