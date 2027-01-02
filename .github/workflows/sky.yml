@@ -1,5 +1,5 @@
 # sky — R2 only (pattern W): night files of the stargazing map of buscosun-web. Producer scripts/stars/build-night.mjs (main) reads
-# point/ from R2 and writes the chance of a clear sky for tonight and four more nights: sky/v1/<run>/n0..n4.bin and the pointer
+# the cube from the public R2 address (about 200 files of a new run, one when nothing is new; all of point/ would be 4 700) and writes the chance of a clear sky for tonight and four more nights: sky/v1/<run>/n0..n4.bin and the pointer
 # sky/v1/index.json. Hourly and after every point run; it stops without a change when neither the cube runs nor the nights are new.
 #
 # Switch: schedule/workflow_run only with repo variable SKY_R2=1. Dispatch (default dry) runs under _dry/ and deletes the copy.
@@ -71,9 +71,9 @@ jobs:
         if: env.KEY_PREFIX != ''
         run: node pipeline/bin/bootstrap.mjs --product sky --key-prefix "$KEY_PREFIX" --from empty --if-missing
 
-      - name: Inputs and own tree from R2
+      - name: Own tree from R2
         run: |
-          node pipeline/bin/inputs.mjs --dir data --prefixes point/ --out "$RUNNER_TEMP/inputs.json"
+          mkdir -p data
           node pipeline/bin/materialize.mjs --product sky --dir data --key-prefix "$KEY_PREFIX"
 
       - name: Compute
@@ -83,7 +83,7 @@ jobs:
           cd "$RUNNER_TEMP/app"
           node "$GITHUB_WORKSPACE/pipeline/bin/quiet.mjs" --label sky --log-out "$RUNNER_TEMP/producer.log.enc" -- \
             node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/lib/register-ts.mjs \
-            scripts/stars/build-night.mjs --data="$GITHUB_WORKSPACE/data" --out="$GITHUB_WORKSPACE/data"
+            scripts/stars/build-night.mjs --out="$GITHUB_WORKSPACE/data"
 
       - name: Encrypted producer log
         if: always()
@@ -103,8 +103,7 @@ jobs:
         env:
           WEB_SHA: ${{ steps.web.outputs.sha }}
         run: |
-          INPUTS=$(node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));j.web=process.argv[2];process.stdout.write(JSON.stringify(j))" "$RUNNER_TEMP/inputs.json" "$WEB_SHA")
-          node pipeline/bin/publish.mjs --product sky --dir data --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" --inputs "$INPUTS"
+          node pipeline/bin/publish.mjs --product sky --dir data --key-prefix "$KEY_PREFIX" --run "$GITHUB_RUN_ID" --inputs "{\"web\":\"$WEB_SHA\"}"
 
       - name: Dry run — delete the copy
         if: always() && env.KEY_PREFIX != ''

@@ -12,6 +12,6 @@
     "sky/v1/*/*.bin"
   ],
   "inputs": {
-    "point/": "R2 (bin/inputs.mjs)"
+    "point/": "R2 (public address, read by the producer)"
   }
 }
