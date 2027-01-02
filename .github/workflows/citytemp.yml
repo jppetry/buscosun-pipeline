@@ -66,7 +66,7 @@ jobs:
         uses: ./pipeline/.github/actions/checkout-web
         with:
           path: ${{ runner.temp }}/app
-          ref: ${{ vars.WEB_REF }}
+          ref: feat/seo-places
           token: ${{ secrets.WEB_READ_TOKEN }}
           paths: |
             scripts
