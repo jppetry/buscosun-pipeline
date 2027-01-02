@@ -1,0 +1,12 @@
+{
+  "name": "seo",
+  "note": "Pictures of the static pages of buscosun.com: relief per place (seo/v1/ort), maps per country and region (seo/v1/karte), app screenshots (seo/v1/app). Rendered by hand with scripts/seo/relief in buscosun-web, no cron; the files are not in any repository. Changed pictures need a new name or a new version folder. README \"Static files\".",
+  "prefixes": [
+    "seo/v1/"
+  ],
+  "pointers": [],
+  "immutable": [
+    "seo/v1/**"
+  ],
+  "slackSec": 0
+}

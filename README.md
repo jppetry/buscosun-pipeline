@@ -69,6 +69,9 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
 `node --env-file=.env bin/materialize.mjs --product static --dir t`, replace the files in `t`, then
 `bin/publish.mjs --product static --dir t`, then refresh the backup: `bin/bootstrap.mjs --product static --key-prefix _backup/`.
 
+`products/seo.json` works the same way for the pictures of the static pages (`seo/v1/`, rendered with `scripts/seo/relief` in
+buscosun-web): materialize, add pictures under new names, publish with `--product seo`, refresh `_backup/`.
+
 ## Recovery (without the old line)
 
 - **A product is broken or a file is lost:** run its workflow again — every cron product rebuilds its newest run from the
