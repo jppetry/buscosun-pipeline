@@ -21,6 +21,7 @@
     "index.json",
     "hsurf-v1.png",
     "fire/osm/v1/",
-    "airport/v1/"
+    "airport/v1/",
+    "sky/v1/"
   ]
 }

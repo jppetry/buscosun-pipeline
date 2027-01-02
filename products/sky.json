@@ -1,0 +1,17 @@
+{
+  "name": "sky",
+  "note": "R2 only. Night files of the stargazing map, producer scripts/stars/build-night.mjs of buscosun-web, contract src/stars/snMapFile.ts.",
+  "cron": "8 * * * *",
+  "prefixes": [
+    "sky/v1/"
+  ],
+  "pointers": [
+    "sky/v1/index.json"
+  ],
+  "immutable": [
+    "sky/v1/*/*.bin"
+  ],
+  "inputs": {
+    "point/": "R2 (bin/inputs.mjs)"
+  }
+}

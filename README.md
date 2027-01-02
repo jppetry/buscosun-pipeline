@@ -91,6 +91,7 @@ GitHub Actions — set under **Settings → Secrets and variables → Actions**:
 
 - `POINT_GATE` — `0`: point tiers are published without the holdings check (`bin/point-gate.mjs`)
 - `CITYTEMP_R2=1` — scheduled citytemp runs publish to R2 (dispatch/push to `r2-dry/citytemp` = dry run under `_dry/`)
+- `SKY_R2=1` — scheduled runs of sky.yml publish the night files of the stargazing map to R2 (dispatch = dry run under `_dry/`)
 - `FIRE_OSM=1` — the weekly run of fire-osm.yml publishes hydrants, ponds and rescue points (OpenStreetMap) to R2
 - `WEB_REF` — producer ref of buscosun-web (empty = `main`)
 - `AIRPORT_FLIGHTS_KILL` — `1`: airport.yml asks adsb.lol no more and publishes no landings and no wind by aircraft; cancel the

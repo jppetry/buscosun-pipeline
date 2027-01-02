@@ -610,6 +610,20 @@
     "37ca7615c4d7a3f1": "04dc8936da1a842e",
     "3de5e9ac963dcffa": "b640081acffb5aeb"
    }
+  },
+  "web:scripts/stars/workflow-sky.yml": {
+   "sha": "cd5e6422999e383c2e7ce586ae53a2e395dbb9fa1a6683d62455c77e235141dd",
+   "steps": {
+    "99d0f22e86b64b49": "6175992e82e1a299",
+    "302c5efb3fc0b128": "ca8d1dc17b71066c",
+    "c3abc2c751e923e1": "5fded718c44d51e3",
+    "b3249fbcf90a7541": "0705bd6c2996d85a",
+    "675f10bc93211fae": "f11549f7321c64b2",
+    "e94dc5fb085c300f": "4de8d13858fcf4bb",
+    "44aa5049f167aa1c": "eb0a3601cb829df7",
+    "a5f053e0e1f7c71b": "15a20c7e8f18d3f0",
+    "0a682b7347ed27ec": "8c1c9f45721eb186"
+   }
   }
  },
  "note": "Drift baseline: the old line's workflows and the producers' templates as the R2 line was last aligned with them. Hashes only. Update with bin/drift.mjs --write after porting a change.",
